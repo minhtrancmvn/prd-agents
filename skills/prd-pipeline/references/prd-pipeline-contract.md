@@ -8,15 +8,21 @@ This document defines canonical inputs, phase handoffs, retry behavior, terminal
 |---|---:|---|
 | `request` | Yes | Non-empty user request describing PRD, notification, or email-template creation/update. |
 | `workspace_root` | Yes | Existing absolute workspace path used for source and target resolution. |
-| `roles_path` | No | Explicit roles/permissions source. If omitted, context agent uses repository sources. |
-| `prd_root` | No | Explicit PRD root. If omitted, pipeline uses workspace policy. |
+| `roles_path` | No | Explicit roles/permissions source. If omitted, context agent resolves it per shared standards; two or more candidates block with `ROLES_FILE_AMBIGUOUS`. |
+| `prd_root` | No | Explicit PRD root. If omitted, pipeline uses workspace policy from shared standards; two or more candidates block with `PRD_ROOT_AMBIGUOUS`. |
 | `run_dir` | No | Absolute output directory for run artifacts. If omitted, pipeline creates an external temporary run directory. |
 | `clickup_verification` | No | External verification evidence. Without supplied evidence or authorized lookup, live ClickUp validity is `NOT_CHECKED`; syntax-only checks remain allowed. |
 | Session version context | On follow-ups | Caller automatically carries Session Version Decision and conversation/prior artifact references for the exact target and session. Not a state object users must construct. |
 
 ## Session version gate
 
-Apply shared standards' one-working-version-per-document/session policy. Initial new documents use `CREATE_INITIAL`; clear new-version intent uses `ADD_NEW` once; clear latest-version intent uses `EDIT_LATEST`. Subsequent turns, retries, resume, and consolidation reuse the selected working version even with a new run_id. Resolve against actual target history before any author dispatch; persist baseline and decision per artifact format.
+Apply shared standards' one-working-version-per-document/session policy and Version History table rules. Initial new documents use `CREATE_INITIAL`; clear new-version intent uses `ADD_NEW` once; clear latest-version intent uses `EDIT_LATEST`. Subsequent turns, retries, resume, and consolidation reuse the selected working version even with a new run_id. Resolve against actual target history before any author dispatch; persist baseline and decision per artifact format.
+
+A fresh run_id does not start a new session. Before the first write for each target, read its existing Version History and resolve the Session Version Decision from the user's request, conversation history, and prior run artifacts for the same target and session. Different target documents have independent decisions.
+
+Record target path, `working_version`, action, `baseline_history` (the complete pre-session table or explicit absence), and `decision_source` (user instruction or prior artifact/history reference) before authoring. Reuse a decision only when its target and session provenance match. The calling conversation carries its prior decision/artifact references on routine follow-ups; users do not construct state. If prior context cannot be recovered or conflicts with current history, ask rather than infer ownership of rows. An old session's artifact is historical evidence, not authority to continue that session's version.
+
+Preserve all pre-session history rows verbatim except the selected latest row under `EDIT_LATEST`. Only consolidate duplicate rows proven to have been produced in the current session, into its selected working row. Before reporting success, compare the actual table to `baseline_history`: exactly one row for `working_version`, no extra session versions, no unexpected changes to pre-session history.
 
 If initial add-new/edit-latest intent is unclear, PLAN returns `BLOCKED` / `PLAN_INCOMPLETE`, unresolved item `Version intent unresolved`, and `Remediation: For <target_path>, add a new version or edit the latest version?` The caller must ask this question as the next user-facing step before re-invoking with the answer and prior context. Do not silently choose edit-latest from an unqualified update request. No author dispatch while unresolved. Historical rows remain unchanged except the selected row for EDIT_LATEST.
 
@@ -39,29 +45,29 @@ ERROR_CODE: <allowed-error-code-or-NONE>
 ERROR_DETAILS: <details-or-NONE>
 ```
 
-`STATUS` values are `SUCCESS`, `SUCCESS_WITH_WARNINGS`, `SKIPPED`, `BLOCKED`, and `FAILED`. Error codes are `NONE`, `INPUT_INVALID`, `DOCUMENT_NOT_FOUND`, `WORKSPACE_NOT_FOUND`, `PLAN_INCOMPLETE`, `ROLES_FILE_NOT_FOUND`, `RISK_ITEMS_FOUND`, `FIGMA_READ_FAILURE`, `AUTHOR_INPUT_INVALID`, `AUTHOR_WRITE_FAILURE`, `CHECKLIST_FAILED`, `QA_RETRY_EXHAUSTED`, `CONSOLIDATION_REGRESSION`, and `VALIDATION_FAILED`.
+`STATUS` values are `SUCCESS`, `SUCCESS_WITH_WARNINGS`, `SKIPPED`, `BLOCKED`, and `FAILED`. Error codes are `NONE`, `INPUT_INVALID`, `DOCUMENT_NOT_FOUND`, `WORKSPACE_NOT_FOUND`, `PLAN_INCOMPLETE`, `PRD_ROOT_AMBIGUOUS`, `ROLES_FILE_NOT_FOUND`, `ROLES_FILE_AMBIGUOUS`, `RISK_ITEMS_FOUND`, `FIGMA_READ_FAILURE`, `AUTHOR_INPUT_INVALID`, `AUTHOR_WRITE_FAILURE`, `CHECKLIST_FAILED`, `QA_RETRY_EXHAUSTED`, `CONSOLIDATION_REGRESSION`, and `VALIDATION_FAILED`.
 
 ## Specialist request contract
 
 | Specialist | Exact inputs | Required result |
 |---|---|---|
-| `prd-planner` | Full request, supplementary context, workspace root, target-path policy, optional PRD root | Plan Document with document type, scope, roles, files, target path, section outline, complexity. |
-| `prd-context-role-analyzer` | Plan Document, confirmed target path, workspace root, optional roles path, complexity | Context Report with canonical roles, permissions, related PRDs, and risks. |
+| `prd-planner` | Full request, supplementary context, workspace root, target-path policy, optional PRD root, shared standards path | Plan Document with document type, scope, roles, files, target path, section outline, complexity; or `PRD_ROOT_AMBIGUOUS` with candidate paths and question. |
+| `prd-context-role-analyzer` | Plan Document, confirmed target path, workspace root, optional roles path, complexity, shared standards path | Context Report with canonical roles, permissions, related PRDs, existing dynamic variables, and risks; or `ROLES_FILE_NOT_FOUND` / `ROLES_FILE_AMBIGUOUS`. |
 | `prd-figma-reader` | Figma URLs/node IDs, Scope Summary verbatim, run context | Structured design analysis, or explicit sparse/ambiguous warning. |
-| `prd-author` | Plan Document, Context Report, optional Figma analysis, absolute target path, shared standards, approved role instructions, Session Version Decision | Use Case PRD write result and self-checks. |
-| `prd-noti-req-author` | Plan Document, Context Report, optional design summary, absolute target path, shared standards, approved role instructions, Session Version Decision | Notification requirements write result and self-checks. |
-| `prd-email-req-author` | Plan Document, Context Report, optional Figma analysis, absolute target path, shared standards, approved role instructions, Session Version Decision | Email template requirements write result and self-checks. |
-| `prd-consistency-checker` | Absolute target path, document type, workspace root, optional design analysis, optional ClickUp verification evidence, Session Version Decision and baseline history | Mutually exclusive QA verdict and normalized findings. |
+| `prd-author` | Plan Document, Context Report, optional Figma analysis, absolute target path, shared standards, approved role instructions, Session Version Decision | `AUTHOR_COMPLETE` block with Use Case PRD write result and self-checks, or `AUTHOR_NEEDS_INPUT` with question. |
+| `prd-noti-req-author` | Plan Document, Context Report, optional design summary, absolute target path, shared standards, approved role instructions, Session Version Decision | `AUTHOR_COMPLETE` block with notification requirements write result and self-checks, or `AUTHOR_NEEDS_INPUT` with question. |
+| `prd-email-req-author` | Plan Document, Context Report, optional Figma analysis, absolute target path, shared standards, approved role instructions, Session Version Decision | `AUTHOR_COMPLETE` block with email template requirements write result and self-checks, or `AUTHOR_NEEDS_INPUT` with question. |
+| `prd-consistency-checker` | Absolute target path, document type, workspace root, resolved roles path, shared standards path, optional design analysis, optional ClickUp verification evidence, Session Version Decision and baseline history | Mutually exclusive QA verdict and normalized findings. |
 
 ## Phase result gates
 
 | Phase | Gate | Success status | Blocking status | Next phase |
 |---|---|---|---|---|
 | `LOAD` | Request non-empty, workspace resolves, run directory exists | `SUCCESS` | `BLOCKED` with `INPUT_INVALID` or `WORKSPACE_NOT_FOUND` | `PLAN` |
-| `PLAN` | Seven plan fields populated, target path resolved, Session Version Decision resolved | `SUCCESS` | `BLOCKED` with `PLAN_INCOMPLETE` | `CONTEXT` |
-| `CONTEXT` | Roles readable and resolution complete, or approved unresolved roles | `SUCCESS` | `BLOCKED` with `ROLES_FILE_NOT_FOUND` or `RISK_ITEMS_FOUND` | `FIGMA` or `AUTHOR` |
+| `PLAN` | Seven plan fields populated, target path resolved, Session Version Decision resolved | `SUCCESS` | `BLOCKED` with `PLAN_INCOMPLETE` or `PRD_ROOT_AMBIGUOUS` | `CONTEXT` |
+| `CONTEXT` | Roles readable and resolution complete, or approved unresolved roles | `SUCCESS` | `BLOCKED` with `ROLES_FILE_NOT_FOUND`, `ROLES_FILE_AMBIGUOUS`, or `RISK_ITEMS_FOUND` | `FIGMA` or `AUTHOR` |
 | `FIGMA` | Every required source analyzed, or structured warning recorded | `SUCCESS` or `SUCCESS_WITH_WARNINGS`; no links uses `SKIPPED` | `FAILED` with `FIGMA_READ_FAILURE` | `AUTHOR` |
-| `AUTHOR` | Target exists, type/mode match, self-checks pass | `SUCCESS` | `FAILED` with typed author error | `QA` |
+| `AUTHOR` | `AUTHOR_COMPLETE` returned, target exists, type/mode match, self-checks pass | `SUCCESS` | `FAILED` with typed author error | `QA` |
 | `QA` | `CHECKLIST_PASSED` and no blocking findings | `SUCCESS` | `CHECKLIST_FAILED` enters repair while budget remains | `REPORT` or `REPAIR` |
 | `REPAIR` | Recheck passes; consolidation recheck cannot regress | `SUCCESS` | `FAILED` with `QA_RETRY_EXHAUSTED` or `CONSOLIDATION_REGRESSION` | `QA` or `REPORT` |
 | `REPORT` | Complete summary and validator pass | `SUCCESS` | `FAILED` with `VALIDATION_FAILED` | `STOP` |
@@ -82,6 +88,7 @@ Checker result is mutually exclusive. It must report exactly one primary verdict
 - `CHECKLIST_PASSED`: all blocking checks pass; informational notes may remain.
 - `CHECKLIST_FAILED`: blocking findings require repair or terminal failure.
 - `ROLES_FILE_NOT_FOUND`: required roles source cannot be read; pipeline blocks.
+- `ROLES_FILE_AMBIGUOUS`: two or more roles files match and no roles path was supplied; pipeline blocks and returns the candidate paths and question.
 - `INPUT_INVALID`: checker inputs are malformed or incomplete.
 - `DOCUMENT_NOT_FOUND`: target document is absent; author/QA cannot claim success.
 

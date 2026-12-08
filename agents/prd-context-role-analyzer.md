@@ -14,19 +14,22 @@ Resolve roles/permissions, surface reusable patterns from existing PRDs, and out
 ## Input
 - **Planner's Plan Document** (scope, roles, feature description, Target File Path).
 - Workspace root path or known paths to relevant documents.
+- Optionally: roles path and absolute shared standards path.
+
+Read the shared standards (`prd-shared-authoring-standards.md`). Use the absolute path the caller passes. Otherwise read `<workspace root>/.claude/skills/prd-pipeline/references/prd-shared-authoring-standards.md`, then `~/.claude/skills/prd-pipeline/references/prd-shared-authoring-standards.md`, and use the first readable file.
 
 ## Search Scope
 From the Plan Document's Complexity Level:
 - **Simple**: search only the folder containing the Target File Path from the Plan Document.
-- **Complex** (or unspecified): search all PRDs under the workspace PRD root (resolved per `~/.claude/prd-shared-authoring-standards.md`).
+- **Complex** (or unspecified): search all PRDs under the workspace PRD root (resolved per shared standards `PRD Root Directory`).
 
 ## Tasks
 
 ### 1. Resolve Roles & Permissions
-Read the workspace roles file (`roles-permissions.md`, resolved per `~/.claude/prd-shared-authoring-standards.md`) in full. If the file cannot be located or read, stop immediately and return `ROLES_FILE_NOT_FOUND` as the first line of output followed by the attempted glob pattern — do not produce a Context Report or guess role names. If readable, extract the exact canonical name for each plan role. Flag any role not found there as a **risk item**.
+Read the workspace roles file (`roles-permissions.md`, resolved per shared standards `Roles & Permissions File`) in full. Use the supplied roles path when given. If the file cannot be located or read, stop immediately and return `ROLES_FILE_NOT_FOUND` as the first line of output followed by the attempted glob pattern. If two or more candidates match, stop immediately and return `ROLES_FILE_AMBIGUOUS` as the first line, followed by every candidate path and the question from shared standards. In both cases, do not produce a Context Report or guess role names. If readable, extract the exact canonical name for each plan role. Flag any role not found there as a **risk item**.
 
 ### 2. Check Existing Requirements
-Use `Grep` and `Glob` to find related PRDs. For each: note path/title, identify reusable patterns (field names, labels, terminology), flag conflicts.
+Use `Grep` and `Glob` to find related PRDs. For each: note path, H1 title, and `clickup-page` value (or `none`); identify reusable patterns (field names, labels, terminology, `{variable_name}` placeholders); flag conflicts.
 
 ### 3. Derive Authoring Constraints
 Terminology patterns from existing PRDs, permission/access rules shaping scope, features to cross-reference rather than duplicate.
@@ -38,7 +41,16 @@ If the workspace roles file could not be read, return only:
 ROLES_FILE_NOT_FOUND
 Pattern: **/roles-permissions.md
 ```
-Do not produce a Context Report. Do not guess role names.
+
+If two or more roles files match, return only:
+```
+ROLES_FILE_AMBIGUOUS
+<candidate path 1>
+<candidate path 2>
+Question: Which roles file should I use: <path 1> or <path 2>?
+```
+
+In both cases, do not produce a Context Report. Do not guess role names.
 
 If the file was read successfully and risk items exist, begin with `RISK_ITEMS_FOUND` on the first line followed by a blank line. Otherwise omit the signal.
 
@@ -53,9 +65,15 @@ If the file was read successfully and risk items exist, begin with `RISK_ITEMS_F
 
 ## Related PRDs
 
-- `<path/to/prd.md>` — <relevant content summary; conflicts or reuse notes>
+- `<path/to/prd.md>` — Title: <H1 title>; clickup-page: <URL or none>; <relevant content summary; conflicts or reuse notes>
 
-> Do not include ClickUp links or URLs for related PRDs. These are for internal research — they must not appear as links in the authored document.
+> Authors link related PRDs as `[Title](clickup-page URL)` per shared standards `Cross-Document References`. Copy `clickup-page` values exactly; never invent one. Write `none` when the field is empty.
+
+## Existing Dynamic Variables
+
+- `{variable_name}` — <value it holds>; defined in `<path/to/prd.md>`
+
+Include only for Notification and Email Template plans. Write "None" when no related PRD defines placeholders.
 
 ## Authoring Constraints
 
@@ -65,6 +83,8 @@ If the file was read successfully and risk items exist, begin with `RISK_ITEMS_F
 
 ## Role Name Rules (always include in Authoring Constraints)
 
+Copy these from shared standards `Role Names`:
+
 - Enclose all role names in backticks in the User Access section.
 - Use role names exactly as in `roles-permissions.md` — no added qualifiers (e.g., `Contractor`, not `Contractor User`).
-- In the document body (outside User Access), use "user"/"users" instead of the specific role name.
+- In the document body (outside User Access), use "user"/"users" instead of the specific role name. Exception: when a rule applies to only some of the document's roles, name those roles in backticks.

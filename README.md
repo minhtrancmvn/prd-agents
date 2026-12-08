@@ -9,7 +9,7 @@ Repository tracks source definitions and validation tooling only. Generated requ
 | Document type | Author agent | Main output |
 |---|---|---|
 | Use Case | `prd-author` | User workflow, access, core functionality, grouped business rules, and optional flows or designs |
-| Notification | `prd-noti-req-author` | Trigger, recipients, delivery channel, exact notification content, and content parameters |
+| Notification | `prd-noti-req-author` | Trigger, recipients, delivery channel, exact notification content, and dynamic variables |
 | Email Template | `prd-email-req-author` | Trigger, recipients, delivery behavior, exact email content, and dynamic variables |
 
 ## Workflow
@@ -34,6 +34,7 @@ LOAD -> PLAN -> CONTEXT -> FIGMA -> AUTHOR -> QA -> REPAIR/RECHECK -> REPORT
 | `skills/prd-pipeline/SKILL.md` | `prd-pipeline` | Canonical executable full-run coordinator |
 | `skills/prd-pipeline/references/prd-pipeline-contract.md` | Pipeline contract | Defines inputs, handoffs, retry rules, and terminal responses |
 | `skills/prd-pipeline/references/prd-artifact-format.md` | Artifact format | Defines phase artifact pairs and manifest schema |
+| `skills/prd-pipeline/references/prd-shared-authoring-standards.md` | Shared standards | Defines workspace discovery, headings, metadata, versioning, references, Out of Scope and Open Questions sections, business-rule forms, dynamic variables, diagrams, language, and author handoff |
 | `skills/prd-pipeline/scripts/validate-prd-pipeline.py` | Validator | Validates installed package structure and completed run artifacts |
 | `skills/prd-pipeline/tests/test_validate_prd_pipeline.py` | Contract tests | Tests package, run, specialist, and README contracts |
 | `agents/prd-orchestrator.md` | `prd-orchestrator` | Legacy compatibility policy; directs full runs to `prd-pipeline` |
@@ -44,7 +45,6 @@ LOAD -> PLAN -> CONTEXT -> FIGMA -> AUTHOR -> QA -> REPAIR/RECHECK -> REPORT
 | `agents/prd-noti-req-author.md` | `prd-noti-req-author` | Writes or updates notification requirements |
 | `agents/prd-email-req-author.md` | `prd-email-req-author` | Writes or updates email-template requirements |
 | `agents/prd-consistency-checker.md` | `prd-consistency-checker` | Reports exclusive QA verdicts and normalized findings |
-| `prd-shared-authoring-standards.md` | Shared standards | Defines workspace discovery, metadata, versioning, references, diagrams, language, and verification rules |
 
 Subagent files use Markdown with YAML frontmatter. Each definition declares explicit tool allowlist.
 
@@ -62,7 +62,7 @@ No package manager, application runtime, or build system is required.
 
 ## Installation
 
-Clone repository, then install agents, shared standards, and canonical skill.
+Clone repository, then install agents and canonical skill. Shared standards ship inside the skill at `references/prd-shared-authoring-standards.md`.
 
 ### User-level installation
 
@@ -73,7 +73,6 @@ git clone https://github.com/minhtrancmvn/prd-agents.git
 cd prd-agents
 mkdir -p ~/.claude/agents ~/.claude/skills
 cp agents/prd-*.md ~/.claude/agents/
-cp prd-shared-authoring-standards.md ~/.claude/
 rm -rf ~/.claude/skills/prd-pipeline
 cp -R skills/prd-pipeline ~/.claude/skills/
 ```
@@ -92,12 +91,13 @@ mkdir -p "$PROJECT_ROOT/.claude/agents" "$PROJECT_ROOT/.claude/skills"
 cp "$CLONE_ROOT"/agents/prd-*.md "$PROJECT_ROOT/.claude/agents/"
 rm -rf "$PROJECT_ROOT/.claude/skills/prd-pipeline"
 cp -R "$CLONE_ROOT"/skills/prd-pipeline "$PROJECT_ROOT/.claude/skills/"
-cp "$CLONE_ROOT"/prd-shared-authoring-standards.md ~/.claude/
 ```
 
 The `PROJECT_ROOT` guard aborts before `rm -rf` when `PROJECT_ROOT` is empty or `/`, so removal cannot act on the root filesystem.
 
-Inspect or back up `$PROJECT_ROOT/.claude/skills/prd-pipeline` before removal. Shared standards stay at `~/.claude/prd-shared-authoring-standards.md` because tracked agent prompts reference that path.
+Inspect or back up `$PROJECT_ROOT/.claude/skills/prd-pipeline` before removal.
+
+Agents find shared standards in this order: the absolute path the pipeline passes, then `<workspace root>/.claude/skills/prd-pipeline/references/prd-shared-authoring-standards.md`, then `~/.claude/skills/prd-pipeline/references/prd-shared-authoring-standards.md`. A project-level installation therefore takes precedence over a user-level one. Earlier versions installed the file at `~/.claude/prd-shared-authoring-standards.md`; that copy is no longer read and can be deleted.
 
 Claude Code normally detects additions or edits in existing skill and agent directories within seconds. Restart Claude Code if installation created first such directory in active session.
 
@@ -178,6 +178,8 @@ Successful terminal response has `PRD_PIPELINE_COMPLETE`, absolute target path, 
 | `INPUT_INVALID` | Required request, workspace, target, or checker input is missing, malformed, or unsafe | Supply valid required input and rerun from a new pipeline invocation |
 | `WORKSPACE_NOT_FOUND` | Supplied workspace root does not exist | Supply existing absolute workspace root and rerun |
 | `ROLES_FILE_NOT_FOUND` | Roles source missing or unreadable | Add or specify readable `roles-permissions.md`, then rerun pipeline |
+| `ROLES_FILE_AMBIGUOUS` | Two or more `roles-permissions.md` files match and no roles path was supplied | Answer the returned question, then re-invoke with `Roles path: <path>` |
+| `PRD_ROOT_AMBIGUOUS` | Two or more `business-requirements/` or `prd/` candidates exist and no PRD root or absolute target was supplied | Answer the returned question, then re-invoke with `PRD root: <path>` |
 | `RISK_ITEMS_FOUND` | Requested roles do not resolve without approval | Correct roles or explicitly approve exact unresolved-role list |
 | `PLAN_INCOMPLETE` | Planner result lacks required fields or safe target resolution | Supply missing scope, roles, documents, target, outline, or complexity facts |
 | `FIGMA_READ_FAILURE` | Required Figma source failed, was inaccessible, or returned malformed output or no output at all (an empty response, not a sparse-but-valid analysis) | Verify MCP availability, the `inspect` toolset, and Figma access, then rerun |
@@ -258,21 +260,25 @@ Pipeline calls `prd-figma-reader` only for explicit Figma links in Plan Document
 
 ### Roles and permissions
 
-Role-consuming phases resolve roles source in this order: explicit request or Plan Document path, workspace `**/roles-permissions.md` search, then terminal `ROLES_FILE_NOT_FOUND`. Role names in requirements must match canonical source exactly. User Access wraps role names in backticks; body text uses “user” or “users” instead of repeating names.
+Role-consuming phases resolve roles source in this order: explicit request or Plan Document path, then workspace `**/roles-permissions.md` search. No match is terminal `ROLES_FILE_NOT_FOUND`; two or more matches are terminal `ROLES_FILE_AMBIGUOUS` with the candidate list and a question for the user. Role names in requirements must match canonical source exactly. User Access wraps role names in backticks; body text uses “user” or “users” instead of repeating names, except rules that apply to only some of the document's roles.
 
 ### PRD root
 
-Target and search paths resolve in this order: explicit PRD root, `business-requirements/`, `prd/`, then workspace root following existing folder conventions. `UPDATE` retains supplied existing target after normalization; pipeline never substitutes a different path.
+Target and search paths resolve in this order: explicit PRD root, then a single `business-requirements/` or `prd/` directory at any depth, then workspace root following existing folder conventions. A candidate nested inside another candidate does not count separately. Two or more candidates are terminal `PRD_ROOT_AMBIGUOUS` with the candidate list and a question for the user. `UPDATE` retains supplied existing target after normalization; pipeline never substitutes a different path.
 
 ### Metadata, references, and updates
 
-Every generated document starts with `clickup-page` YAML metadata. Agents leave it empty when no ClickUp page exists. Cross-document references use source `clickup-page` URL when present, otherwise exact filename. Every document has `Version`, `Date`, and `Changes` table.
+Every generated document starts with `clickup-page` YAML metadata. Agents leave it empty when no ClickUp page exists; when set, it holds a single absolute `https://` URL. Cross-document references are `[Document Title](clickup-page URL)` links, or the exact filename in backticks when the source has no `clickup-page`. Every document has a `Version`, `Date`, and `Changes` table with the newest version as the bottom row; minor bumps go 1.9 → 1.10.
 
 Keep one working version per document per thread/session. A clear new-version request adds one row once; an edit-latest request edits the selected row. Follow-ups, resume, QA repairs, and consolidation reuse that version even across new pipeline run IDs. Preserve pre-session history. If initial intent for an existing document is unclear, ask before authoring: “For <target_path>, add a new version or edit the latest version?” Pipeline returns this question to the calling conversation when running in a fork; the caller asks it and resumes with the answer. Session Version Decision and baseline history travel in phase content artifacts, not new manifest fields.
 
+### Document conventions
+
+Headings are an H1 title, unnumbered H2 sections, and H3 subsections (H4 only inside Core Functionality). Every document type has an optional `Out of Scope` section after Overview and an optional `Open Questions` section that records facts the source material does not supply, so authors never guess. Business Rules are the acceptance criteria: a plain sentence for a fixed limit, Given/When/Then for behaviour triggered by an action or event. Notification and email documents share one `Dynamic Variables` table format. Position and layout are allowed; spacing, alignment, colours, fonts, and styling are not. Authors end with an `AUTHOR_COMPLETE` handoff block, or `AUTHOR_NEEDS_INPUT` with a question when they cannot write.
+
 ### Functional design boundary
 
-`prd-figma-reader` is read-only. It records functional labels, element types, states, statuses, behavior, validation hints, visibility, navigation, literal content, source URL, node ID, screens analysed, and unresolved ambiguities. It does not report appearance or call Figma write, comment, annotation, FigJam edit, or Slides edit tools. It never calls `figma_call`, which v2 marks destructive because it runs other tools by name. Agent-authored diagrams use ASCII in plain `text` code blocks unless user asks for Mermaid.
+`prd-figma-reader` is read-only. It records functional labels, element types, states, statuses, behavior, validation hints, visibility, placement (region, container, grouping), navigation, literal content, source URL, node ID, screens analysed, and unresolved ambiguities. It does not report appearance or call Figma write, comment, annotation, FigJam edit, or Slides edit tools. It never calls `figma_call`, which v2 marks destructive because it runs other tools by name. Agent-authored diagrams use ASCII in plain `text` code blocks unless user asks for Mermaid.
 
 ## Development and validation
 
@@ -316,11 +322,11 @@ for path in files:
     assert match, f"missing name in {path}"
     names.add(match.group(1))
 assert names == expected, f"agent mismatch: {sorted(names ^ expected)}"
-assert Path("prd-shared-authoring-standards.md").is_file()
 for path in (
     Path("skills/prd-pipeline/SKILL.md"),
     Path("skills/prd-pipeline/references/prd-pipeline-contract.md"),
     Path("skills/prd-pipeline/references/prd-artifact-format.md"),
+    Path("skills/prd-pipeline/references/prd-shared-authoring-standards.md"),
     Path("skills/prd-pipeline/scripts/validate-prd-pipeline.py"),
     Path("skills/prd-pipeline/tests/test_validate_prd_pipeline.py"),
 ):
@@ -335,4 +341,4 @@ PY
 
 ## Privacy and repository scope
 
-Root `.gitignore` denies all files by default and includes only tracked agent sources, `skills/prd-pipeline/`, shared standards, and README. Keep local Claude Code settings, tokens, MCP credentials, histories, caches, sessions, generated requirements, and run artifacts out of version control.
+Root `.gitignore` denies all files by default and includes only tracked agent sources, `skills/prd-pipeline/` (including shared standards), and README. Keep local Claude Code settings, tokens, MCP credentials, histories, caches, sessions, generated requirements, and run artifacts out of version control.

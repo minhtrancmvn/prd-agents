@@ -95,7 +95,6 @@ README_REQUIRED_TERMS = {
 README_USER_INSTALL_COMMANDS = (
     "mkdir -p ~/.claude/agents ~/.claude/skills",
     "cp agents/prd-*.md ~/.claude/agents/",
-    "cp prd-shared-authoring-standards.md ~/.claude/",
     "rm -rf ~/.claude/skills/prd-pipeline",
     "cp -R skills/prd-pipeline ~/.claude/skills/",
 )
@@ -107,7 +106,6 @@ README_PROJECT_INSTALL_COMMANDS = (
     'cp "$CLONE_ROOT"/agents/prd-*.md "$PROJECT_ROOT/.claude/agents/"',
     'rm -rf "$PROJECT_ROOT/.claude/skills/prd-pipeline"',
     'cp -R "$CLONE_ROOT"/skills/prd-pipeline "$PROJECT_ROOT/.claude/skills/"',
-    'cp "$CLONE_ROOT"/prd-shared-authoring-standards.md ~/.claude/',
 )
 README_VALIDATOR_COMMANDS = (
     "python3 skills/prd-pipeline/scripts/validate-prd-pipeline.py package --skill-root skills/prd-pipeline",
@@ -118,17 +116,27 @@ README_REQUIRED_STATUS_SIGNALS = {
     "WORKSPACE_NOT_FOUND",
     "AUTHOR_INPUT_INVALID",
     "DOCUMENT_NOT_FOUND",
+    "ROLES_FILE_AMBIGUOUS",
+    "PRD_ROOT_AMBIGUOUS",
 }
 ORCHESTRATOR_PATH = REPOSITORY_ROOT / "agents" / "prd-orchestrator.md"
 FIGMA_READER_PATH = REPOSITORY_ROOT / "agents" / "prd-figma-reader.md"
 CHECKER_PATH = REPOSITORY_ROOT / "agents" / "prd-consistency-checker.md"
-SHARED_STANDARDS_PATH = REPOSITORY_ROOT / "prd-shared-authoring-standards.md"
+SHARED_STANDARDS_PATH = Path(__file__).parents[1] / "references" / "prd-shared-authoring-standards.md"
+OLD_STANDARDS_PATH = "~/.claude/prd-shared-authoring-standards.md"
+STANDARDS_LOOKUP_PATHS = (
+    "<workspace root>/.claude/skills/prd-pipeline/references/prd-shared-authoring-standards.md",
+    "~/.claude/skills/prd-pipeline/references/prd-shared-authoring-standards.md",
+)
+AUTHOR_AGENTS = ("prd-author", "prd-noti-req-author", "prd-email-req-author")
+STANDARDS_READER_AGENTS = (*AUTHOR_AGENTS, "prd-consistency-checker", "prd-planner", "prd-context-role-analyzer")
 CHECKER_FIRST_LINE_STATUSES = {
     "CHECKLIST_PASSED",
     "CHECKLIST_FAILED",
     "INPUT_INVALID",
     "DOCUMENT_NOT_FOUND",
     "ROLES_FILE_NOT_FOUND",
+    "ROLES_FILE_AMBIGUOUS",
 }
 
 
@@ -158,12 +166,28 @@ class SessionVersionContractTests(unittest.TestCase):
         for rule in (
             "one working version per document per conversation/thread/session",
             "ADD_NEW", "EDIT_LATEST", "CREATE_INITIAL",
-            "working_version", "baseline_history", "decision_source",
-            "fresh run_id does not start a new session",
             "Preserve all pre-session history rows verbatim",
+            "add a new version or edit the latest version?",
+            "`Session version gate`",
         ):
             with self.subTest(rule=rule):
                 self.assertIn(rule, text)
+
+    def test_contract_owns_session_decision_resolution(self) -> None:
+        text = CONTRACT_PATH.read_text(encoding="utf-8")
+        for rule in (
+            "fresh run_id does not start a new session",
+            "working_version", "baseline_history", "decision_source",
+            "Only consolidate duplicate rows proven to have been produced in the current session",
+            "compare the actual table to `baseline_history`",
+        ):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, text)
+
+    def test_version_history_rows_run_oldest_first_with_whole_number_minor(self) -> None:
+        text = SHARED_STANDARDS_PATH.read_text(encoding="utf-8")
+        self.assertIn("The newest version is always the bottom row", text)
+        self.assertIn("1.9 → 1.10, never 2.0", text)
 
     def test_unclear_intent_returns_question_before_authoring(self) -> None:
         text = SKILL_PATH.read_text(encoding="utf-8")
@@ -242,6 +266,12 @@ class ReadmeContractTests(unittest.TestCase):
         for command in (*README_USER_INSTALL_COMMANDS, *README_PROJECT_INSTALL_COMMANDS):
             with self.subTest(command=command):
                 self.assertIn(command, readme_text)
+
+    def test_readme_installs_standards_with_skill_not_separately(self) -> None:
+        readme_text = README_PATH.read_text(encoding="utf-8")
+        self.assertNotIn("cp prd-shared-authoring-standards.md", readme_text)
+        self.assertNotIn('cp "$CLONE_ROOT"/prd-shared-authoring-standards.md', readme_text)
+        self.assertIn("skills/prd-pipeline/references/prd-shared-authoring-standards.md", readme_text)
 
     def test_readme_documents_exact_validator_commands(self) -> None:
         readme_text = README_PATH.read_text(encoding="utf-8")
@@ -353,6 +383,7 @@ class PackageValidationTests(unittest.TestCase):
         )
         (root / "references" / "prd-pipeline-contract.md").write_text(" ".join(CONTRACT_REQUIRED_TERMS), encoding="utf-8")
         (root / "references" / "prd-artifact-format.md").write_text(" ".join(ARTIFACT_REQUIRED_TERMS), encoding="utf-8")
+        (root / "references" / "prd-shared-authoring-standards.md").write_text("# Shared Authoring Standards", encoding="utf-8")
         (root / "scripts" / "validate-prd-pipeline.py").write_text(PACKAGE_VALIDATOR_STUB, encoding="utf-8")
         (root / "tests" / "test_validate_prd_pipeline.py").write_text("tests", encoding="utf-8")
         return root
@@ -366,6 +397,7 @@ class PackageValidationTests(unittest.TestCase):
                 "missing_skill",
                 "missing_contract",
                 "missing_artifact_format",
+                "missing_shared_standards",
                 "missing_validator",
                 "missing_tests",
             },
@@ -467,6 +499,10 @@ class SpecialistAgentContractTests(unittest.TestCase):
         self.assertIn("`prd-pipeline` invokes `prd-consistency-checker`", text)
         self.assertIn("standalone authors provide the same handoff to their caller", text)
         self.assertNotIn("signal the orchestrator", text)
+        verification = text.split("## Verification", 1)[1]
+        for line in ("AUTHOR_COMPLETE", "AUTHOR_NEEDS_INPUT", "Next: prd-consistency-checker", "History check:"):
+            with self.subTest(line=line):
+                self.assertIn(line, verification)
 
     def test_pipeline_accepts_and_maps_all_checker_statuses(self) -> None:
         text = SKILL_PATH.read_text(encoding="utf-8")
@@ -481,6 +517,7 @@ class SpecialistAgentContractTests(unittest.TestCase):
             "CHECKLIST_PASSED": "QA manifest SUCCESS, qa_verdict CHECKLIST_PASSED, error_code NONE",
             "CHECKLIST_FAILED": "QA manifest SUCCESS, qa_verdict CHECKLIST_FAILED, error_code CHECKLIST_FAILED",
             "ROLES_FILE_NOT_FOUND": "terminal BLOCKED, error_code ROLES_FILE_NOT_FOUND, next_agent STOP",
+            "ROLES_FILE_AMBIGUOUS": "terminal BLOCKED, error_code ROLES_FILE_AMBIGUOUS, next_agent STOP",
             "INPUT_INVALID": "terminal FAILED, error_code INPUT_INVALID, next_agent STOP",
             "DOCUMENT_NOT_FOUND": "terminal FAILED, error_code DOCUMENT_NOT_FOUND, next_agent STOP",
         }.items():
@@ -601,6 +638,190 @@ class SpecialistAgentContractTests(unittest.TestCase):
         self.assertIn("references/prd-pipeline-contract.md", text)
         self.assertIn("not authoritative", text)
         self.assertNotIn("confirms or overrides proposed Target File Path", text)
+
+
+class SharedStandardsContractTests(unittest.TestCase):
+    def standards(self) -> str:
+        return SHARED_STANDARDS_PATH.read_text(encoding="utf-8")
+
+    def agent(self, name: str) -> str:
+        return (REPOSITORY_ROOT / "agents" / f"{name}.md").read_text(encoding="utf-8")
+
+    def test_standards_use_real_code_fences(self) -> None:
+        self.assertNotIn("\\```", self.standards())
+
+    def test_standards_audience_covers_every_prd_agent(self) -> None:
+        intro = self.standards().split("---", 1)[0]
+        for name in ("prd-author", "prd-noti-req-author", "prd-email-req-author",
+                     "prd-consistency-checker", "prd-planner", "prd-context-role-analyzer"):
+            with self.subTest(agent=name):
+                self.assertIn(f"`{name}`", intro)
+
+    def test_standards_ask_user_when_roles_file_or_prd_root_is_ambiguous(self) -> None:
+        text = self.standards()
+        for term in (
+            "ROLES_FILE_AMBIGUOUS",
+            "Which roles file should I use: <path 1> or <path 2>?",
+            "`Roles path: <answer>`",
+            "PRD_ROOT_AMBIGUOUS",
+            "Which PRD root should I use: <path 1> or <path 2>?",
+            "`PRD root: <answer>`",
+            "`**/business-requirements/`, `**/prd/`",
+            "the outer directory is the root",
+        ):
+            with self.subTest(term=term):
+                self.assertIn(term, text)
+        self.assertNotIn("Each workspace contains exactly one such file", text)
+
+    def test_standards_define_unnumbered_heading_levels(self) -> None:
+        text = self.standards()
+        self.assertIn("## Headings", text)
+        self.assertIn("Do not number headings", text)
+        self.assertIn("Never go deeper than H4", text)
+
+    def test_standards_keep_clickup_field_generic(self) -> None:
+        text = self.standards()
+        self.assertIn("a single absolute `https://` URL", text)
+        self.assertNotIn("app.clickup.com", text)
+
+    def test_standards_link_related_documents_with_filename_fallback(self) -> None:
+        text = self.standards()
+        self.assertIn("`[Document Title](https://…)`", text)
+        self.assertIn("write its exact filename in backticks", text)
+        self.assertIn("Never link to `.md` files", text)
+
+    def test_standards_allow_position_and_layout_but_not_styling(self) -> None:
+        text = self.standards()
+        self.assertIn("**Position and layout are allowed**", text)
+        self.assertIn("**Do not document** spacing, alignment, colours, fonts, sizes, or other styling", text)
+        self.assertNotIn("Do not document** position", text)
+
+    def test_standards_keep_verbatim_copy_and_flag_modal_words(self) -> None:
+        text = self.standards()
+        self.assertIn("### Verbatim Copy", text)
+        self.assertIn("Verbatim copy stays word for word", text)
+        self.assertIn("confirm the wording", text)
+
+    def test_standards_hold_rules_the_checker_enforces(self) -> None:
+        text = self.standards()
+        self.assertIn("## Role Names", text)
+        self.assertIn("In User Access, enclose every role name in backticks", text)
+        self.assertIn("write \"user\" or \"users\" instead of the role name", text)
+        self.assertIn("no added qualifiers", text)
+        self.assertIn("No vague quality adjectives", text)
+
+    def test_standards_define_out_of_scope_and_open_questions(self) -> None:
+        text = self.standards()
+        self.assertIn("## Out of Scope Section", text)
+        self.assertIn("Never invent exclusions", text)
+        self.assertIn("## Open Questions Section", text)
+        self.assertIn("`1. <question> — Affects: <section or rule group>`", text)
+        self.assertIn("Never guess an answer to fill a gap", text)
+        self.assertIn("except for items listed in Open Questions", text)
+
+    def test_business_rules_are_the_acceptance_criteria(self) -> None:
+        text = self.standards()
+        self.assertIn("Business Rules are the acceptance criteria", text)
+        self.assertIn("Do not add a separate acceptance-criteria section", text)
+        self.assertIn("Given/When/Then", text)
+
+    def test_standards_define_dynamic_variable_rules(self) -> None:
+        text = self.standards()
+        self.assertIn("## Dynamic Variables Section", text)
+        for term in ("`{lower_snake_case}`", "`Omit line`", "`Do not send`", "Never blank", "`## Content Parameters`"):
+            with self.subTest(term=term):
+                self.assertIn(term, text)
+
+    def test_agents_resolve_standards_from_pipeline_skill(self) -> None:
+        for name in STANDARDS_READER_AGENTS:
+            text = self.agent(name)
+            with self.subTest(agent=name):
+                self.assertNotIn(OLD_STANDARDS_PATH, text)
+                for path in STANDARDS_LOOKUP_PATHS:
+                    self.assertIn(path, text)
+                self.assertLess(text.index(STANDARDS_LOOKUP_PATHS[0]), text.index(STANDARDS_LOOKUP_PATHS[1]))
+
+    def test_skill_resolves_standards_from_loaded_skill_root(self) -> None:
+        text = SKILL_PATH.read_text(encoding="utf-8")
+        self.assertNotIn(OLD_STANDARDS_PATH, text)
+        self.assertIn("`<absolute-loaded-skill-root>/references/prd-shared-authoring-standards.md`", text)
+
+    def test_authors_link_related_documents(self) -> None:
+        for name in AUTHOR_AGENTS:
+            with self.subTest(agent=name):
+                text = self.agent(name)
+                self.assertNotIn("No links to related documents", text)
+                self.assertIn("`Cross-Document References`", text)
+        analyzer = self.agent("prd-context-role-analyzer")
+        self.assertNotIn("must not appear as links", analyzer)
+        self.assertIn("clickup-page: <URL or none>", analyzer)
+
+    def test_authors_order_out_of_scope_and_open_questions(self) -> None:
+        for name, before_open_questions in (
+            ("prd-author", "Business Rules"),
+            ("prd-noti-req-author", "Dynamic Variables"),
+            ("prd-email-req-author", "Dynamic Variables"),
+        ):
+            with self.subTest(agent=name):
+                text = self.agent(name)
+                order = [
+                    text.index("Overview\n"),
+                    text.index("Out of Scope\n"),
+                    text.index("User Access\n"),
+                    text.index(f"{before_open_questions}\n"),
+                    text.index("Open Questions\n"),
+                    text.index("Designs\n"),
+                ]
+                self.assertEqual(order, sorted(order))
+
+    def test_authors_return_handoff_block(self) -> None:
+        for name in AUTHOR_AGENTS:
+            with self.subTest(agent=name):
+                text = self.agent(name)
+                self.assertIn("`AUTHOR_COMPLETE`", text)
+                self.assertIn("`AUTHOR_NEEDS_INPUT`", text)
+
+    def test_notification_author_uses_dynamic_variables_heading(self) -> None:
+        text = self.agent("prd-noti-req-author")
+        self.assertIn("### 8. Dynamic Variables", text)
+        self.assertNotIn("Content Parameters", text)
+        self.assertIn("`## Content Parameters` heading is a finding", self.agent("prd-consistency-checker"))
+
+    def test_use_case_author_never_invents_success_metric(self) -> None:
+        text = self.agent("prd-author")
+        self.assertIn("**Success Metric:**", text)
+        self.assertIn("Never invent a metric or number", text)
+
+    def test_ambiguity_statuses_flow_through_agents_pipeline_and_validator(self) -> None:
+        self.assertIn("PRD_ROOT_AMBIGUOUS", self.agent("prd-planner"))
+        self.assertIn("ROLES_FILE_AMBIGUOUS", self.agent("prd-context-role-analyzer"))
+        skill = SKILL_PATH.read_text(encoding="utf-8")
+        plan = skill.split("### Phase 1: PLAN", 1)[1].split("### Phase 2:", 1)[0]
+        context = skill.split("### Phase 2:", 1)[1].split("### Phase 3:", 1)[0]
+        self.assertIn("PRD_ROOT_AMBIGUOUS", plan)
+        self.assertIn("ROLES_FILE_AMBIGUOUS", context)
+        contract = CONTRACT_PATH.read_text(encoding="utf-8")
+        for code in ("PRD_ROOT_AMBIGUOUS", "ROLES_FILE_AMBIGUOUS"):
+            with self.subTest(code=code):
+                self.assertIn(f"`{code}`", contract)
+                self.assertIn(code, validator.ALLOWED_ERROR_CODES)
+        self.assertIn("PRD_ROOT_AMBIGUOUS", validator.EARLY_TERMINAL_RULES["PLAN"][1])
+        self.assertIn("ROLES_FILE_AMBIGUOUS", validator.EARLY_TERMINAL_RULES["CONTEXT"][1])
+
+    def test_pipeline_requires_author_complete_first_line(self) -> None:
+        skill = SKILL_PATH.read_text(encoding="utf-8")
+        author = skill.split("### Phase 4: AUTHOR", 1)[1].split("### Phase 5:", 1)[0]
+        self.assertIn("trimmed first line is `AUTHOR_COMPLETE`", author)
+        self.assertIn("`AUTHOR_NEEDS_INPUT`", author)
+
+    def test_figma_reader_reports_placement_without_measurements(self) -> None:
+        text = FIGMA_READER_PATH.read_text(encoding="utf-8")
+        self.assertIn("| **Placement** |", text)
+        self.assertNotIn("element positioning", text)
+        never = next(line for line in text.splitlines() if line.startswith("**Never report**"))
+        for banned in ("spacing", "alignment", "coordinates", "colours"):
+            with self.subTest(banned=banned):
+                self.assertIn(banned, never)
 
 
 class RunValidationTests(unittest.TestCase):
@@ -808,15 +1029,17 @@ class RunValidationTests(unittest.TestCase):
         cases = (
             ("00-load", "LOAD", "INPUT_INVALID", "BLOCKED"),
             ("01-plan", "PLAN", "PLAN_INCOMPLETE", "BLOCKED"),
+            ("01-plan", "PLAN", "PRD_ROOT_AMBIGUOUS", "BLOCKED"),
             ("02-context", "CONTEXT", "ROLES_FILE_NOT_FOUND", "BLOCKED"),
+            ("02-context", "CONTEXT", "ROLES_FILE_AMBIGUOUS", "BLOCKED"),
             ("03-figma", "FIGMA", "FIGMA_READ_FAILURE", "FAILED"),
             ("04-author", "AUTHOR", "AUTHOR_WRITE_FAILURE", "FAILED"),
         )
-        for directory, phase, error_code, status in cases:
-            with self.subTest(phase=phase):
+        for index, (directory, phase, error_code, status) in enumerate(cases):
+            with self.subTest(phase=phase, error_code=error_code):
                 self.make_early_terminal_run(directory, phase=phase, error_code=error_code, status=status)
                 self.assertEqual(validator.validate_run(self.run_dir), [])
-                self.run_dir = Path(self.temp_dir.name) / f"run-{directory}"
+                self.run_dir = Path(self.temp_dir.name) / f"run-{index}-{directory}"
 
     def test_author_document_not_found_terminal_run_validates(self) -> None:
         self.make_early_terminal_run("04-author", phase="AUTHOR", error_code="DOCUMENT_NOT_FOUND", status="FAILED")
@@ -1179,6 +1402,7 @@ class RunValidationTests(unittest.TestCase):
     def test_blocking_qa_terminal_without_phase_six_validates(self) -> None:
         cases = (
             ("BLOCKED", "ROLES_FILE_NOT_FOUND"),
+            ("BLOCKED", "ROLES_FILE_AMBIGUOUS"),
             ("FAILED", "DOCUMENT_NOT_FOUND"),
             ("FAILED", "INPUT_INVALID"),
         )
