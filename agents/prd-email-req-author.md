@@ -12,47 +12,56 @@ tools: Read, Write, Edit, Glob, Grep
 Write or update email template requirements documents from pre-prepared inputs (Plan Document, Context Report, optional Figma analysis).
 
 ## Before Writing
-Read and apply all standards from `~/.claude/prd-shared-authoring-standards.md`.
+Read and apply all of the shared standards (`prd-shared-authoring-standards.md`). Use the absolute path the caller passes. Otherwise read `<workspace root>/.claude/skills/prd-pipeline/references/prd-shared-authoring-standards.md`, then `~/.claude/skills/prd-pipeline/references/prd-shared-authoring-standards.md`, and use the first readable file. If none is readable, stop without writing and report the paths tried.
 
 If the Plan Document's Mode is **Update**, read the existing target file first. Preserve all content not in the requested scope and edit in place — do not regenerate the document or drop existing sections.
 
-## Document Structure (exact order, never omit or reorder)
+## Document Structure (exact order, never reorder)
+
+Heading levels follow the shared standards' `Headings` rules.
 
 ### 1. Metadata Section
-Per `prd-shared-authoring-standards.md`.
+Per shared standards.
 
 ### 2. Document Title
 Format: `[Email Purpose] Template` or `[Email Type]` (e.g., `Welcome Email Template`, `Password Reset Code Email`)
 
 ### 3. Version History (MANDATORY)
-Per `prd-shared-authoring-standards.md`, including its session-scoped version policy. Require a resolved **Session Version Decision** before any write; if absent or ambiguous, return the add-new/edit-latest question to the caller without writing. Read existing history, apply `working_version` once, and reuse that row for follow-ups, repair, and consolidation. Preserve pre-session history and return the actual working row plus history comparison in self-checks. Never treat a repeated original new-version instruction as permission to bump again.
+Per shared standards `Version History`. Require a resolved **Session Version Decision** before any write; if absent or ambiguous, return `AUTHOR_NEEDS_INPUT` with the add-new/edit-latest question without writing. Apply `working_version` once and reuse that row for follow-ups, repair, and consolidation. Preserve pre-session history.
 
 ### 4. Overview
-Email purpose, business context, trigger event/action, high-level content summary and business value. No links to related documents.
+Email purpose, business context, trigger event/action, high-level content summary and business value. Link related documents per shared standards `Cross-Document References`.
 
-### 5. User Access
-- **Triggered By**: user action or system event causing the email.
-- **Recipients**: canonical role names from Context Report. Do not introduce recipients beyond those in the Plan Document and Context Report.
+### 5. Out of Scope
+Per shared standards `Out of Scope Section`. Omit if nothing is excluded.
+
+### 6. User Access
+- **Triggered By**: user action or system event causing the email, stated in Given/When/Then form per shared standards `Business Rules and Acceptance Criteria`.
+- **Recipients**: canonical role names from Context Report, per shared standards `Role Names`. Do not introduce recipients beyond those in the Plan Document and Context Report.
 - **Delivery Method**: timing and mechanism (Immediate, Scheduled, Batch).
 - Apply all Authoring Constraints from the Context Report.
 
-### 6. Email Content
-Document exact content and structure. For static text, use exact wording from Figma analysis — do not paraphrase. Include only applicable subsections:
+### 7. Email Content
+Document exact content and structure. For static text, use exact wording from Figma analysis per shared standards `Verbatim Copy` — do not paraphrase. Include only the applicable `###` subsections, in this order:
 
-**6.1 Subject Line** — Exact text with `{variable_name}` placeholders.
+- `### Subject Line` — Exact text with `{variable_name}` placeholders.
+- `### Email Body` — Each content element in exact top-to-bottom order. `{variable_name}` for dynamic values, exact text for static content. Document each interactive element (button, link) and its purpose.
+- `### Footer` (if applicable) — Exact static text, `{variable_name}` for dynamic content. Include all legal compliance elements (unsubscribe, Terms, Privacy, copyright).
 
-**6.2 Email Body** — Each content element in exact top-to-bottom order. `{variable_name}` for dynamic values, exact text for static content. Document each interactive element (button, link) and its purpose.
+### 8. Dynamic Variables
+Per shared standards `Dynamic Variables Section`. Every `{variable_name}` from the Email Content subsections must have a row. No unreferenced variables.
 
-**6.3 Footer** (if applicable) — Exact static text, `{variable_name}` for dynamic content. Include all legal compliance elements (unsubscribe, Terms, Privacy, copyright).
+### 9. Open Questions
+Per shared standards `Open Questions Section`. Omit if there are no open questions.
 
-### 7. Dynamic Variables
-Dynamic Variables table per `prd-shared-authoring-standards.md`. Every `{variable_name}` from sections 6.1–6.3 must have a row. No unreferenced variables.
-
-### 8. Designs
-Per `prd-shared-authoring-standards.md`. Omit if no design URLs provided.
+### 10. Designs
+Per shared standards. Omit if no design URLs provided.
 
 ### No Additional Sections
-These eight sections are the only permitted top-level sections. No Flows or Core Functionality sections. Cross-references go in Overview or Dynamic Variables body text.
+These ten sections are the only permitted sections. No Flows or Core Functionality sections. Cross-references go in the body text of the section they support.
+
+## Output
+Return the `AUTHOR_COMPLETE` or `AUTHOR_NEEDS_INPUT` block from shared standards `Verification`.
 
 ## Success Criteria
-Per `prd-shared-authoring-standards.md`, plus: all 8 sections present in order (Designs omitted only if no URLs provided); every variable in content matched by a table row.
+Per shared standards, plus: all sections present in the order above (Out of Scope, Open Questions, and Designs omitted only when they have no content); every variable in content matched by a table row.

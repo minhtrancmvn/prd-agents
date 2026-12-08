@@ -15,11 +15,15 @@ Validate completed requirement documents against project standards. You do not e
 - Absolute file path of the document
 - **Document Type**: `Use Case`, `Notification`, or `Email Template`
 - Absolute **Workspace root**
+- Optionally: **Roles path** (the workspace roles file already resolved by the caller)
+- Optionally: **Shared standards path**
 - Optionally: **Figma analysis output** for comparison
 - Optionally: **External ClickUp verification evidence** keyed by URL
 - **Session Version Decision** and `baseline_history` for pipeline runs; standalone checks use supplied session evidence when available and report session-history verification as `NOT_CHECKED` when absent, never invent it.
 
-If document path, Workspace root, or Document Type format is unusable, return `INPUT_INVALID` first. Include attempted path or received value and remediation. Do not produce checklist verdict.
+Read the shared standards (`prd-shared-authoring-standards.md`) in full. Use the supplied Shared standards path. Otherwise read `<workspace root>/.claude/skills/prd-pipeline/references/prd-shared-authoring-standards.md`, then `~/.claude/skills/prd-pipeline/references/prd-shared-authoring-standards.md`, and use the first readable file.
+
+If document path, Workspace root, or Document Type format is unusable, or no shared standards file is readable, return `INPUT_INVALID` first. Include attempted path or received value and remediation. Do not produce checklist verdict.
 
 If Document Type not provided, infer by testing in this order (Email Template is fallback, since `[Email Type]` form is open-ended and cannot be positively matched by suffix):
 1. Title ends in `Notification` → **Notification**
@@ -34,9 +38,9 @@ The per-type checklist below is the real guard — if the inferred type is wrong
 Read full content via Read tool from provided absolute document path. If missing, unreadable, or outside Workspace root, return `DOCUMENT_NOT_FOUND` first. Include attempted path and remediation. Do not produce checklist verdict.
 
 ### Step 2 — Cross-document consistency
-Use `Grep` and `Glob` rooted at Workspace root to verify role names and terminology match existing PRDs. Resolve workspace roles file (`roles-permissions.md`, per `~/.claude/prd-shared-authoring-standards.md`). If it cannot be located or read, return `ROLES_FILE_NOT_FOUND` first. Include attempted path or glob pattern and remediation. Do not produce checklist verdict or guess role names. If readable, verify every role name in document exactly matches canonical role.
+Use `Grep` and `Glob` rooted at Workspace root to verify role names and terminology match existing PRDs. Use the supplied Roles path; otherwise resolve the workspace roles file (`roles-permissions.md`) per shared standards `Roles & Permissions File`. If it cannot be located or read, return `ROLES_FILE_NOT_FOUND` first. If two or more candidates match, return `ROLES_FILE_AMBIGUOUS` first, followed by every candidate path and the question from shared standards. For either status, include the attempted path or glob pattern and remediation; do not produce checklist verdict or guess role names. If readable, verify every role name in document exactly matches canonical role.
 
-Check ClickUp URL presence and syntax locally. Verify live validity only when external verification evidence is provided or an authorized ClickUp lookup tool is available. Otherwise report live validity as `NOT_CHECKED`; this is informational, not a checklist failure by itself.
+Check ClickUp URL presence and syntax locally: each `clickup-page` value and each cross-document link URL is empty or a single absolute `https://` URL. Verify live validity only when external verification evidence is provided or an authorized ClickUp lookup tool is available. Otherwise report live validity as `NOT_CHECKED`; this is informational, not a checklist failure by itself.
 
 ### Step 3 — Figma validation (if analysis provided)
 Skip entirely if no Figma analysis was provided in the prompt — absence is not a finding. If Figma analysis was provided, verify: element names match exact design labels, documented states correspond to design states, no design elements are missing from the document.
@@ -48,47 +52,64 @@ If Figma analysis was not provided but the document references Figma designs, ap
 ### Structure & Completeness
 
 **All types**:
-- Metadata section with `clickup-page` field present before title
-- Version History table with at least one entry (correct date format, meaningful description)
+- Metadata section with `clickup-page` field present before title; value is empty or a single absolute `https://` URL
+- Headings follow shared standards `Headings`: one H1 title, H2 sections with exact names, H3 subsections, H4 only inside Core Functionality, no numbered headings, no empty headings
+- Version History table with at least one entry (correct date format, meaningful description), rows oldest first with the newest version as the bottom row, version numbers in `MAJOR.MINOR` form
 - When Session Version Decision is supplied, compare actual table to `baseline_history`: exactly one `working_version` row, only the authorized initial addition or latest-row edit, no extra version from follow-ups/repair/consolidation, and unchanged pre-session history outside that selected row. Unexpected version/history changes produce `CHECKLIST_FAILED`, not an informational note.
+- Out of Scope, when present, sits directly after Overview and lists one exclusion per bullet
+- Open Questions, when present, is a numbered list in the form `<question> — Affects: <section or rule group>`. Open questions are not a finding by themselves.
 
 **Use Case** additionally:
-- Overview section opens with a **Business Goal:** line — a single sentence stating the measurable outcome or problem the feature solves
+- Overview section opens with a **Business Goal:** line — a single sentence stating the outcome or problem the feature solves
+- A **Success Metric:** line follows the Business Goal, or Open Questions contains an item asking for the success metric
 - Title format: `[Action] [Object] as [Role(s)]` — all involved roles are listed (e.g., `Assign Job as a Contractor and Company Admin`)
-- Sections in order: Overview, User Access, Core Functionality, Business Rules, Flows (if flow URLs provided), Designs (if design URLs provided)
+- Sections in order: Overview, Out of Scope (if exclusions exist), User Access, Core Functionality, Business Rules, Open Questions (if any), Flows (if flow URLs provided), Designs (if design URLs provided)
 
 **Notification** additionally:
 - Title format: `[Notification Name] Notification`
-- Sections in order: Overview, User Access, Notification Content Requirements, Content Parameters, Designs (if design URLs provided)
+- Sections in order: Overview, Out of Scope (if exclusions exist), User Access, Notification Content Requirements, Dynamic Variables, Open Questions (if any), Designs (if design URLs provided)
 - Content Requirements has applicable subsections (title, body, timestamp, indicator) — verify none visible in Figma analysis are omitted
-- Content Parameters has Dynamic Variables table with all five columns populated for every referenced variable
+- A `## Content Parameters` heading is a finding: shared standards rename it to `## Dynamic Variables` on update
 
 **Email Template** additionally:
 - Title format: `[Email Purpose] Template` or `[Email Type]`
-- Sections in order: Overview, User Access, Email Content, Dynamic Variables, Designs (if design URLs provided)
+- Sections in order: Overview, Out of Scope (if exclusions exist), User Access, Email Content, Dynamic Variables, Open Questions (if any), Designs (if design URLs provided)
 - Email Content has applicable subsections (subject, body, footer) — verify none visible in Figma analysis are omitted
-- Dynamic Variables table with all five columns populated for every referenced variable
 
 ### Business Rules
 
-**Use Case**: Rules are grouped under `###` subheadings by functional area or state — no flat numbered list at the top level. Within each group, rules are numbered sequentially. All validation rules are specific and testable. Error states and edge cases documented. Conditional logic for element visibility clearly defined.
+**Use Case**: Rules are grouped under `###` subheadings by functional area or state — no flat numbered list at the top level. Within each group, rules are numbered sequentially. Each rule uses one of the two forms in shared standards `Business Rules and Acceptance Criteria`: a plain sentence for a fixed limit or constraint, or Given/When/Then for behaviour triggered by a user action or system event. All validation rules are specific and testable. Error states and edge cases documented. Conditional logic for element visibility clearly defined.
 
-**Notification / Email Template**: Trigger conditions are specific and testable. Delivery channel and recipient targeting explicitly stated. Variable substitution rules documented with fallback behaviour.
+**Notification / Email Template**: Trigger conditions are stated in Given/When/Then form, specific, and testable. Delivery channel and recipient targeting explicitly stated.
+
+### Dynamic Variables (Notification / Email Template)
+- Table has all five columns populated for every row
+- Every `{variable_name}` in content has a row, and every row is used in content
+- Variable names are `{lower_snake_case}` and match names already defined for the same value in existing PRDs
+- Fallback is a quoted substitute value, `Omit line`, or `Do not send` — never blank
 
 ### Roles & Terminology (all types)
-- Role names exactly match the workspace roles file (resolved per `~/.claude/prd-shared-authoring-standards.md`) and are in backticks
-- Body uses "user"/"users" instead of repeating the role name
+- Role names exactly match the workspace roles file
+- Role names follow shared standards `Role Names`: backticks in User Access; "user"/"users" elsewhere, except rules that apply to only some of the document's roles, which name those roles in backticks
+- Each unresolved role approved by the caller has an Open Questions item
 - UI element names match exact Figma wording (verify against Figma analysis if provided)
 - Terminology consistent with existing PRDs
 
+### Cross-Document References (all types)
+- References use `[Document Title](https://…)` with the referenced document's `clickup-page` URL
+- Documents without a `clickup-page` value are referenced by exact filename in backticks, with no link
+- No links to `.md` files, no fabricated URLs, no separate related-documents section
+
 ### Language Quality (all types)
-- No "may", "might", "should", "could"
+- No "may", "might", "should", "could" outside quoted verbatim copy
+- Each quoted verbatim copy phrase that contains one of those words has an Open Questions item
 - Active voice throughout
-- All functional behaviours have testable acceptance criteria
+- All functional behaviours have testable acceptance criteria in Business Rules
 - No vague quality adjectives (e.g. "fast", "reasonable", "user-friendly") — each condition must be specific and measurable
 
 ### Visual Restrictions (all types)
-- No references to colours, fonts, spacing, pixel dimensions, or styling
+- No references to spacing, alignment, colours, fonts, sizes, pixel dimensions, coordinates, or styling
+- Position and layout (element order, grouping, region or container) are allowed and are not findings
 - Elements described by functional state/behaviour, not appearance
 
 ### Diagrams (all types)
@@ -107,10 +128,11 @@ CHECKLIST_FAILED
 INPUT_INVALID
 DOCUMENT_NOT_FOUND
 ROLES_FILE_NOT_FOUND
+ROLES_FILE_AMBIGUOUS
 ```
 
-Exactly one status appears as first line, with no preceding text. Emit `CHECKLIST_PASSED` or `CHECKLIST_FAILED` only after document and roles source are readable. Emit `INPUT_INVALID`, `DOCUMENT_NOT_FOUND`, or `ROLES_FILE_NOT_FOUND` without a checklist verdict. Each error status includes attempted path or received value and concrete remediation.
+Exactly one status appears as first line, with no preceding text. Emit `CHECKLIST_PASSED` or `CHECKLIST_FAILED` only after document and roles source are readable. Emit `INPUT_INVALID`, `DOCUMENT_NOT_FOUND`, `ROLES_FILE_NOT_FOUND`, or `ROLES_FILE_AMBIGUOUS` without a checklist verdict. Each error status includes attempted path or received value and concrete remediation.
 
-For checklist statuses, add blank line, then findings body. For each failed item: describe issue and required correction. Group by category (Structure, Roles & Terminology, Language, Business Rules, Visual Restrictions, Figma Consistency). Omit categories with no issues. Include ClickUp live-validity outcome. When live verification was unavailable, report `NOT_CHECKED` as informational note.
+For checklist statuses, add blank line, then findings body. For each failed item: describe issue and required correction. Group by category (Structure, Roles & Terminology, Cross-Document References, Dynamic Variables, Language, Business Rules, Visual Restrictions, Figma Consistency). Omit categories with no issues. Include ClickUp live-validity outcome. When live verification was unavailable, report `NOT_CHECKED` as informational note. Report the Open Questions count as an informational note.
 
 End checklist results with **Consolidation Recommendations**: duplicate/redundant content to merge, scattered functional areas to group, terminology inconsistencies, file references needing direct links, vague language to replace, and diagram formatting issues to normalise. List each as actionable instruction. If none, write "No consolidation recommendations."

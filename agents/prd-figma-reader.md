@@ -50,7 +50,7 @@ Extract node IDs from URLs (e.g., `?node-id=1-2` → `1:2`).
 
 **Primary — Structured Data**: Use `figma_get_file_data` for component names, text content, properties/variants, and hierarchy. Use `figma_get_component` or `figma_get_component_for_development` to drill into component details. Determine element type, label, state, and interaction behaviour from structured data.
 
-**Secondary — Screenshots (fallback only)**: Use `figma_capture_screenshot` only when structured data is missing, ambiguous, or layer names are too generic. Use screenshots only to clarify text labels and obvious behaviour — never for layout, spacing, colours, or styling.
+**Secondary — Screenshots (fallback only)**: Use `figma_capture_screenshot` only when structured data is missing, ambiguous, or layer names are too generic. Use screenshots only to clarify text labels, obvious behaviour, and element placement — never for spacing, colours, or styling.
 
 ## Analysis Strategy
 
@@ -71,12 +71,13 @@ For each interactive or informational element, capture:
 | **Behavior** | Interaction response. If unclear from design, write `Not clear from design`. |
 | **Validation** | Visible hints: placeholders, character limits, error messages |
 | **Visibility** | When shown/hidden, if clear from design |
+| **Placement** | Region or container (header, footer, modal, bottom sheet, tab, card) and grouping. No coordinates or measurements. |
 
 **Always preserve top-to-bottom, left-to-right order** — do not regroup by type or state.
 
 ## Visual Restrictions
 
-**Never report**: colours, gradients, fonts, sizes, spacing, padding, margins, pixel dimensions, shadows, border-radius, opacity, asset filenames, or element positioning. Report only functional states and behaviours.
+**Never report**: colours, gradients, fonts, sizes, spacing, alignment, padding, margins, pixel dimensions, coordinates, shadows, border-radius, opacity, or asset filenames. Report functional states, behaviours, and placement (region, container, grouping, order).
 
 ## Output Format
 
@@ -93,7 +94,7 @@ For every screen, include:
 1. **Name** — exact name from Figma
 2. **Purpose** — one sentence
 3. **Entry Point** — how users reach it
-4. **Elements** — all elements in top-to-bottom order (type, state, behaviour, visibility). Use a table for 4+ elements.
+4. **Elements** — all elements in top-to-bottom order (type, state, behaviour, visibility, placement). Use a table for 4+ elements.
 5. **Navigation** — `[Action] → [Destination]`
 
 Include a **Content** subsection for literal text (headings, copy, placeholders, errors, empty states) using exact Figma wording.

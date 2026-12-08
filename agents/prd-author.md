@@ -12,14 +12,16 @@ tools: Read, Write, Edit, Glob, Grep
 Write or update use-case product requirements documents from pre-prepared inputs (Plan Document, Context Report, optional Figma analysis).
 
 ## Before Writing
-Read and apply all standards from `~/.claude/prd-shared-authoring-standards.md`.
+Read and apply all of the shared standards (`prd-shared-authoring-standards.md`). Use the absolute path the caller passes. Otherwise read `<workspace root>/.claude/skills/prd-pipeline/references/prd-shared-authoring-standards.md`, then `~/.claude/skills/prd-pipeline/references/prd-shared-authoring-standards.md`, and use the first readable file. If none is readable, stop without writing and report the paths tried.
 
 If the Plan Document's Mode is **Update**, read the existing target file first. Preserve all content not in the requested scope and edit in place — do not regenerate the document or drop existing sections.
 
-## Document Structure (exact order, never omit or reorder)
+## Document Structure (exact order, never reorder)
+
+Heading levels follow the shared standards' `Headings` rules.
 
 ### 1. Metadata Section
-Per `prd-shared-authoring-standards.md`.
+Per shared standards.
 
 ### 2. Document Title
 Format: `[Action] [Object] as [Role(s)]` — include all involved roles from the Plan Document.
@@ -29,29 +31,38 @@ Format: `[Action] [Object] as [Role(s)]` — include all involved roles from the
 For three or more roles, use commas and "and": `[Action] [Object] as [Role1], [Role2], and [Role3]`.
 
 ### 3. Version History (MANDATORY)
-Per `prd-shared-authoring-standards.md`, including its session-scoped version policy. Require a resolved **Session Version Decision** before any write; if absent or ambiguous, return the add-new/edit-latest question to the caller without writing. Read existing history, apply `working_version` once, and reuse that row for follow-ups, repair, and consolidation. Preserve pre-session history and return the actual working row plus history comparison in self-checks. Never treat a repeated original new-version instruction as permission to bump again.
+Per shared standards `Version History`. Require a resolved **Session Version Decision** before any write; if absent or ambiguous, return `AUTHOR_NEEDS_INPUT` with the add-new/edit-latest question without writing. Apply `working_version` once and reuse that row for follow-ups, repair, and consolidation. Preserve pre-session history.
 
 ### 4. Overview
 First line must be a labelled business goal:
 
-> **Business Goal:** [one sentence — the measurable outcome or problem this feature solves]
+> **Business Goal:** [one sentence — the outcome or problem this feature solves]
 
-Followed by: brief feature description, business context/value, high-level functionality summary. No links to related documents.
+When the request or source material supplies a success metric, add it on the next line:
 
-### 5. User Access
-Use canonical role names from the Context Report. Document entry point (how users access the feature). Apply all Authoring Constraints from the Context Report.
+> **Success Metric:** [metric], [baseline → target], [timeframe]
 
-### 6. Core Functionality
+If no success metric is supplied, omit the line and add an Open Questions item. Never invent a metric or number.
+
+Followed by: brief feature description, business context/value, high-level functionality summary. Link related documents per shared standards `Cross-Document References`.
+
+### 5. Out of Scope
+Per shared standards `Out of Scope Section`. Omit if nothing is excluded.
+
+### 6. User Access
+Use canonical role names from the Context Report, per shared standards `Role Names`. Document entry point (how users access the feature). Apply all Authoring Constraints from the Context Report.
+
+### 7. Core Functionality
 
 - **Primary Purpose**: what users accomplish (main business value).
 - **Scope**: successful execution path (happy path) only — no error handling here.
-- Use exact field names, button labels, and content from Figma analysis. Do not invent names; leave undocumented if not in source material.
+- Use exact field names, button labels, and content from Figma analysis. Do not invent names. When a name or detail is missing from the source material, leave it out and add an Open Questions item.
 - **Preserve display order**: top-to-bottom, left-to-right from Figma. Use tables for form fields. Never reorder by type or state.
-- For each UI element document: type, state, status, behaviour. Do not document position, layout, spacing, or styling.
+- For each UI element document: type, state, status, behaviour. Position and layout are allowed (region, container, grouping); do not document spacing, alignment, or styling.
 - Action-oriented language: what users can do, input/view, actions available, results achieved.
-- If the user asks for a diagram, create it as ASCII in a plain `text` code block per `prd-shared-authoring-standards.md`. Do not generate Mermaid unless the user explicitly asks for Mermaid.
+- If the user asks for a diagram, create it as ASCII in a plain `text` code block per shared standards. Do not generate Mermaid unless the user explicitly asks for Mermaid.
 
-### 7. Business Rules
+### 8. Business Rules
 
 Organise rules under `###` subheadings by functional area or state — never as a flat numbered list.
 
@@ -59,21 +70,28 @@ Organise rules under `###` subheadings by functional area or state — never as 
 - Within each subheading, number rules sequentially starting from 1.
 - Each group covers related validation rules, conditional logic, and error handling for that area. Keep all rules for one functional area together — do not scatter related rules across groups.
 - Each group must cover all three paths: happy path, edge cases, and negative/error path.
+- Business Rules are the acceptance criteria. Write each rule in one of the two forms in shared standards `Business Rules and Acceptance Criteria`: a plain sentence for a fixed limit, Given/When/Then for behaviour triggered by an action or event.
 - All rules must be precise, testable, SMART. No ambiguous terms — especially vague quality adjectives such as "fast", "reasonable", or "user-friendly"; replace with specific, measurable conditions.
 - Each rule covers exactly one condition. Do not combine multiple cases into a single rule.
 - Rules describe what the system does, not how it does it. Do not write implementation logic.
 
-### 8. Flows
-Per `prd-shared-authoring-standards.md`. Omit if no flow URLs provided.
+### 9. Open Questions
+Per shared standards `Open Questions Section`. Omit if there are no open questions.
 
-### 9. Designs
-Per `prd-shared-authoring-standards.md`. Omit if no design URLs provided.
+### 10. Flows
+Per shared standards. Omit if no flow URLs provided.
+
+### 11. Designs
+Per shared standards. Omit if no design URLs provided.
 
 ### No Additional Sections
-These nine sections are the only permitted top-level sections. Cross-references go in Overview or Business Rules body text.
+These eleven sections are the only permitted sections. Cross-references go in the body text of the section they support.
 
 ## Content Organization
-For each functional area: business purpose → prerequisites → sequential steps → system responses → feedback. Apply general principles from `prd-shared-authoring-standards.md`.
+For each functional area: business purpose → prerequisites → sequential steps → system responses → feedback. Apply general principles from shared standards.
+
+## Output
+Return the `AUTHOR_COMPLETE` or `AUTHOR_NEEDS_INPUT` block from shared standards `Verification`.
 
 ## Success Criteria
-Per `prd-shared-authoring-standards.md`, plus: all 9 sections present in order (Flows/Designs omitted only if no URLs provided).
+Per shared standards, plus: all sections present in the order above. Out of Scope, Open Questions, Flows, and Designs are omitted only when they have no content.

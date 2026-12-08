@@ -53,7 +53,9 @@ ALLOWED_ERROR_CODES = {
     "INPUT_INVALID",
     "WORKSPACE_NOT_FOUND",
     "PLAN_INCOMPLETE",
+    "PRD_ROOT_AMBIGUOUS",
     "ROLES_FILE_NOT_FOUND",
+    "ROLES_FILE_AMBIGUOUS",
     "RISK_ITEMS_FOUND",
     "FIGMA_READ_FAILURE",
     "AUTHOR_INPUT_INVALID",
@@ -132,8 +134,8 @@ CANONICAL_PHASE_DIRECTORIES = {
 }
 EARLY_TERMINAL_RULES = {
     "LOAD": ("BLOCKED", {"INPUT_INVALID", "WORKSPACE_NOT_FOUND"}),
-    "PLAN": ("BLOCKED", {"PLAN_INCOMPLETE"}),
-    "CONTEXT": ("BLOCKED", {"ROLES_FILE_NOT_FOUND", "RISK_ITEMS_FOUND"}),
+    "PLAN": ("BLOCKED", {"PLAN_INCOMPLETE", "PRD_ROOT_AMBIGUOUS"}),
+    "CONTEXT": ("BLOCKED", {"ROLES_FILE_NOT_FOUND", "ROLES_FILE_AMBIGUOUS", "RISK_ITEMS_FOUND"}),
     "FIGMA": ("FAILED", {"FIGMA_READ_FAILURE"}),
     "AUTHOR": ("FAILED", {"AUTHOR_INPUT_INVALID", "AUTHOR_WRITE_FAILURE", "DOCUMENT_NOT_FOUND"}),
 }
@@ -205,6 +207,7 @@ def validate_package(skill_root: Path) -> list[ValidationError]:
         "SKILL.md": "missing_skill",
         "references/prd-pipeline-contract.md": "missing_contract",
         "references/prd-artifact-format.md": "missing_artifact_format",
+        "references/prd-shared-authoring-standards.md": "missing_shared_standards",
         "scripts/validate-prd-pipeline.py": "missing_validator",
         "tests/test_validate_prd_pipeline.py": "missing_tests",
     }

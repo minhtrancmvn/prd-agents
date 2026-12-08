@@ -45,7 +45,8 @@ Read project instructions before any phase. Read and apply:
 
 - `references/prd-pipeline-contract.md`
 - `references/prd-artifact-format.md`
-- project-local instructions and shared authoring standards before dispatching a worker
+- `references/prd-shared-authoring-standards.md`
+- project-local instructions before dispatching a worker
 
 Hardcoded behaviors:
 
@@ -64,6 +65,7 @@ Hardcoded behaviors:
 - Dispatch listed specialist agents with bounded, phase-specific inputs.
 - Stop with normalized terminal failure when input, worker result, artifact, or gate fails.
 - Stop with `BLOCKED` and return the exact unresolved-role list so the caller can re-invoke with approval, instead of prompting the user mid-run.
+- Stop with `BLOCKED` and return every candidate path plus the shared-standards question when the roles file or PRD root is ambiguous, so the caller can ask the user and re-invoke with `Roles path:` or `PRD root:`.
 
 ### CANNOT
 
@@ -125,7 +127,7 @@ Versioning is scoped to one document per conversation/thread/session, not one pi
 
 When initial intent for an existing document is unclear, the caller asks before authoring: **For <target_path>, add a new version or edit the latest version?** If the target is only resolved by PLAN, this fork returns `BLOCKED` with `PLAN_INCOMPLETE`, unresolved item `Version intent unresolved`, and the exact question in `Remediation`; the caller must ask this question before re-invoking with the user's answer and prior artifact reference. Surface the question as the next user-facing step, not only a buried error. Do not choose edit-latest merely because the request says "update". No question is needed for clear intent, new documents, or an established session working version.
 
-Follow the session policy in shared standards. Before first write, persist a Session Version Decision with `session_ref`, canonical `target_path`, `action` (`CREATE_INITIAL`, `ADD_NEW`, or `EDIT_LATEST`), `working_version`, complete `baseline_history`, and `decision_source`. Use an existing conversation/session identifier when available; otherwise retain a stable reference to the first decision artifact carried by the caller. This is bookkeeping, not a new user-supplied identifier. Validate target/session provenance before reuse; do not adopt an old session's decision just because the target matches. A conflicting or unrecoverable decision blocks for caller clarification. Only consolidate duplicate rows proven created in this session; never rewrite earlier history.
+Follow the `Session version gate` in `references/prd-pipeline-contract.md` and the Version History rules in shared standards. Before first write, persist a Session Version Decision with `session_ref`, canonical `target_path`, `action` (`CREATE_INITIAL`, `ADD_NEW`, or `EDIT_LATEST`), `working_version`, complete `baseline_history`, and `decision_source`. Use an existing conversation/session identifier when available; otherwise retain a stable reference to the first decision artifact carried by the caller. This is bookkeeping, not a new user-supplied identifier. Validate target/session provenance before reuse; do not adopt an old session's decision just because the target matches. A conflicting or unrecoverable decision blocks for caller clarification. Only consolidate duplicate rows proven created in this session; never rewrite earlier history.
 
 ### Phase Artifact Procedure
 
@@ -139,7 +141,7 @@ For each phase, before dispatch write phase input and intent into its `content.m
 
 1. Read project instructions from workspace root and parent/project locations that apply.
 2. Require non-empty request and existing absolute workspace root. Resolve optional roles path, PRD root, run directory, and supplied external ClickUp verification evidence.
-3. Resolve shared standards path. Prefer workspace/project standards when present; otherwise use `~/.claude/prd-shared-authoring-standards.md` only when readable.
+3. Resolve shared standards path as `<absolute-loaded-skill-root>/references/prd-shared-authoring-standards.md`. A project-level installation is used automatically when its skill is the one loaded. Require the file readable. Pass this absolute path to every specialist that reads shared standards.
 4. Create external run directory and `00-load` artifacts before dispatching any specialist. Confirm run directory is outside repository root.
 5. Record input facts only. Mark unsupplied ClickUp evidence as `NOT_CHECKED`, not verified.
 
@@ -162,19 +164,21 @@ For each phase, before dispatch write phase input and intent into its `content.m
 Return your complete Plan Document. Do not write the target requirement.
 The caller will persist and normalize your output. Populate all seven mandatory
 fields and include Figma Links to Analyse only when the request contains links.
+Shared standards: <absolute-shared-standards-path>
 ```
 
-3. Require non-empty worker output and all seven mandatory Plan Document fields: Document Type, Scope Summary, User Roles Involved, Files & Documents to Read, Target File Path, Document Section Outline, Complexity Assessment.
-4. Normalize planner `New` mode to contract `CREATE`; normalize `Update` to `UPDATE`. Require document type exactly `Use Case`, `Notification`, or `Email Template`.
-5. Resolve planner target path deterministically. For a relative target, resolve against the workspace PRD root in the order defined by `prd-shared-authoring-standards.md` (`PRD Root Directory`): explicit PRD root, otherwise `business-requirements/`, otherwise `prd/`, otherwise the workspace root following existing folder conventions. Delegate to those shared standards instead of hardcoding a single default directory. Normalize with path resolution, then require the resulting path absolute and policy-compliant. For UPDATE, retain supplied existing path after normalization; never substitute a new path later.
-6. Set retry limit to `1` for Simple or `2` for Complex. Capture Figma links only from explicit request/plan links; do not invent links.
-7. Read the exact target's history (or confirm absence for CREATE). Resolve and persist Session Version Decision from clear request intent or matching prior session evidence. Check that current history still matches the baseline plus the selected working row; never infer that an unexpected row belongs to this session. If add-new/edit-latest is unclear or session evidence conflicts, block PLAN with `PLAN_INCOMPLETE`, `Version intent unresolved`, and the exact question/remediation from Shared Run Protocol. Do not dispatch context or author. An UPDATE target that cannot be read blocks PLAN; do not invent its baseline.
+3. If the trimmed first line is `PRD_ROOT_AMBIGUOUS`, terminate `BLOCKED` with `PRD_ROOT_AMBIGUOUS`. Record every candidate path in `unresolved_items` and put the shared-standards question in `Remediation`: the caller asks it and re-invokes with `PRD root: <answer>`. Do not dispatch context.
+4. Otherwise require non-empty worker output and all seven mandatory Plan Document fields: Document Type, Scope Summary, User Roles Involved, Files & Documents to Read, Target File Path, Document Section Outline, Complexity Assessment.
+5. Normalize planner `New` mode to contract `CREATE`; normalize `Update` to `UPDATE`. Require document type exactly `Use Case`, `Notification`, or `Email Template`.
+6. Resolve planner target path deterministically. For a relative target, resolve against the workspace PRD root in the order defined by `prd-shared-authoring-standards.md` (`PRD Root Directory`): explicit PRD root, otherwise a single `business-requirements/` or `prd/` candidate at any depth, otherwise the workspace root following existing folder conventions. Two or more candidates block with `PRD_ROOT_AMBIGUOUS` as in step 3. Delegate to those shared standards instead of hardcoding a single default directory. Normalize with path resolution, then require the resulting path absolute and policy-compliant. For UPDATE, retain supplied existing path after normalization; never substitute a new path later.
+7. Set retry limit to `1` for Simple or `2` for Complex. Capture Figma links only from explicit request/plan links; do not invent links.
+8. Read the exact target's history (or confirm absence for CREATE). Resolve and persist Session Version Decision from clear request intent or matching prior session evidence. Check that current history still matches the baseline plus the selected working row; never infer that an unexpected row belongs to this session. If add-new/edit-latest is unclear or session evidence conflicts, block PLAN with `PLAN_INCOMPLETE`, `Version intent unresolved`, and the exact question/remediation from Shared Run Protocol. Do not dispatch context or author. An UPDATE target that cannot be read blocks PLAN; do not invent its baseline.
 
 **Artifact:** `01-plan/manifest.json` and `01-plan/content.md` containing full raw Plan Document after normalized `PLAN` envelope.
 
 **Gate:** All seven fields present, target path absolute and policy-compliant, exact type/mode/complexity normalize, Session Version Decision resolved against actual history, and artifact pair exists.
 
-**Failure:** `BLOCKED` with `PLAN_INCOMPLETE`. Include missing/invalid fields in unresolved items and create terminal summary. Worker error or empty output is terminal failure; do not dispatch context.
+**Failure:** `BLOCKED` with `PLAN_INCOMPLETE`, or `PRD_ROOT_AMBIGUOUS` when the PRD root has two or more candidates. Include missing/invalid fields or candidate paths in unresolved items and create terminal summary. Worker error or empty output is terminal failure; do not dispatch context.
 
 ### Phase 2: CONTEXT AND ROLES
 
@@ -190,18 +194,19 @@ Analyze this complete Plan Document for canonical roles and reusable PRD context
 Workspace root: <absolute-workspace-root>
 Target path: <absolute-target-path>
 Roles path: <absolute-roles-path-or-resolve-from-workspace>
+Shared standards: <absolute-shared-standards-path>
 Return complete Context Report only. Do not author target requirement. Do not invent roles.
 ```
 
-3. Require non-empty output. Preserve raw result. If role source cannot be read, interpret first token `ROLES_FILE_NOT_FOUND` as blocking.
+3. Require non-empty output. Preserve raw result. If role source cannot be read, interpret first token `ROLES_FILE_NOT_FOUND` as blocking. If first token is `ROLES_FILE_AMBIGUOUS`, terminate `BLOCKED` with `ROLES_FILE_AMBIGUOUS`: record every candidate path in `unresolved_items` and put the shared-standards question in `Remediation`; the caller asks it and re-invokes with `Roles path: <answer>`.
 4. If the output reports unresolved risks, do not prompt the user mid-run: this skill declares `context: fork` and cannot solicit interactive approval during execution. Terminate `BLOCKED` with `RISK_ITEMS_FOUND`, record the exact unresolved-role list in `unresolved_items`, and instruct the caller to re-invoke with explicit approval for that exact list in the request. Persist supplied re-invocation approval verbatim. Never infer approval.
-5. Normalize canonical roles, related PRDs, authoring constraints, source paths, risk items, and the approval state supplied in the request (or the fact that it is absent).
+5. Normalize canonical roles, the resolved absolute roles path, related PRDs, authoring constraints, source paths, risk items, and the approval state supplied in the request (or the fact that it is absent).
 
 **Artifact:** `02-context/manifest.json` and `02-context/content.md` containing Context Report, exact workspace/target inputs, and any explicit unresolved-role approval.
 
 **Gate:** Roles source readable and all roles resolve, or the request carries explicit approval for the exact unresolved-role list. Context report non-empty and artifact pair complete.
 
-**Failure:** `BLOCKED` with `ROLES_FILE_NOT_FOUND` or `RISK_ITEMS_FOUND`. Worker error or empty output is terminal failure. Do not dispatch Figma or author.
+**Failure:** `BLOCKED` with `ROLES_FILE_NOT_FOUND`, `ROLES_FILE_AMBIGUOUS`, or `RISK_ITEMS_FOUND`. Worker error or empty output is terminal failure. Do not dispatch Figma or author.
 
 ### Phase 3: FIGMA
 
@@ -236,8 +241,8 @@ Email Template -> prd-email-req-author
 ```
 
 2. Persist full Plan Document, Context Report, Figma analysis or explicit Figma skip artifact, absolute target path, absolute shared standards path, workspace root, explicit unresolved-role approval when present, and Session Version Decision including baseline history. Re-read current target before dispatch; if history conflicts with the decision, stop without writing.
-3. Dispatch selected author with all persisted inputs. Tell author to write only target path, follow shared standards, preserve Update content outside requested scope, and return self-check claims. Apply the selected working row only once; reused ADD_NEW is not another bump. Do not allow worker-selected substitute path.
-4. Require non-empty author output. Verify exact target path exists with `Read` after worker returns. Compare actual Version History with the Session Version Decision and `baseline_history`: one working row, no unauthorized added versions, unchanged historical rows except selected EDIT_LATEST row. A mismatch is `AUTHOR_WRITE_FAILURE`, not success. Persist raw worker output, actual table, and output-backed self-check claims in author manifest.
+3. Dispatch selected author with all persisted inputs. Tell author to write only target path, follow shared standards, preserve Update content outside requested scope, and return the `AUTHOR_COMPLETE` block from shared standards `Verification`. Apply the selected working row only once; reused ADD_NEW is not another bump. Do not allow worker-selected substitute path.
+4. Require non-empty author output whose trimmed first line is `AUTHOR_COMPLETE`. `AUTHOR_NEEDS_INPUT` means the pipeline passed incomplete inputs: terminate `FAILED` with `AUTHOR_INPUT_INVALID` and put the author's question in `Remediation`. Any other first line is `AUTHOR_WRITE_FAILURE`. Verify exact target path exists with `Read` after worker returns. Compare actual Version History with the Session Version Decision and `baseline_history`: one working row, no unauthorized added versions, unchanged historical rows except selected EDIT_LATEST row. A mismatch is `AUTHOR_WRITE_FAILURE`, not success. Persist raw worker output, actual table, Open Questions count, and output-backed self-check claims in author manifest.
 5. For `UPDATE`, if target missing, do not substitute a new path. For `CREATE`, target must still be exactly planned absolute target path.
 
 **Artifact:** `04-author/manifest.json` and `04-author/content.md`, including selected author, exact target, full inputs, raw output, Read verification, and self-check claims.
@@ -253,8 +258,8 @@ Email Template -> prd-email-req-author
 **Actions:**
 
 1. Preflight checker inputs before dispatch: target path must be absolute and readable with `Read`; document type must be exact; workspace root must exist; Context Report role source state must be available. Preflight failure is terminal `INPUT_INVALID` or `DOCUMENT_NOT_FOUND`; do not call checker.
-2. Create `05-qa-attempt-N` artifacts before dispatch. Persist target path, document type, absolute workspace root, Figma analysis or skip, Context Report role evidence, `clickup_verification_status: NOT_CHECKED|VERIFIED`, exact external ClickUp verification evidence or `NONE`, retry state, and author artifact path. Without authorized evidence, require checker to perform URL syntax-only checks and report live ClickUp validity as `NOT_CHECKED`; never infer it.
-3. Dispatch `prd-consistency-checker` read-only with Session Version Decision and `baseline_history`; require comparison against actual history, not only author claims. Persist this evidence in QA content. Require trimmed first line to equal exactly one documented status and full non-empty body:
+2. Create `05-qa-attempt-N` artifacts before dispatch. Persist target path, document type, absolute workspace root, resolved roles path, shared standards path, Figma analysis or skip, Context Report role evidence, `clickup_verification_status: NOT_CHECKED|VERIFIED`, exact external ClickUp verification evidence or `NONE`, retry state, and author artifact path. Without authorized evidence, require checker to perform URL syntax-only checks and report live ClickUp validity as `NOT_CHECKED`; never infer it.
+3. Dispatch `prd-consistency-checker` read-only with resolved roles path, shared standards path, Session Version Decision, and `baseline_history`; require comparison against actual history, not only author claims. Persist this evidence in QA content. Require trimmed first line to equal exactly one documented status and full non-empty body:
 
 ```text
 CHECKLIST_PASSED
@@ -262,6 +267,7 @@ CHECKLIST_FAILED
 INPUT_INVALID
 DOCUMENT_NOT_FOUND
 ROLES_FILE_NOT_FOUND
+ROLES_FILE_AMBIGUOUS
 ```
 
 4. Parse whole trimmed first line, not first token. Map each documented status by exclusive state machine. Reject every unsupported or mixed status as `VALIDATION_FAILED`. Preserve full checker body in content artifact and normalize findings.
@@ -276,6 +282,7 @@ ROLES_FILE_NOT_FOUND
 CHECKLIST_PASSED -> QA manifest SUCCESS, qa_verdict CHECKLIST_PASSED, error_code NONE; continue to canonical Phase 6 skipped pair or optional consolidation
 CHECKLIST_FAILED -> QA manifest SUCCESS, qa_verdict CHECKLIST_FAILED, error_code CHECKLIST_FAILED, terminal false, next_agent selected author; repair if retry_count < retry_limit
 ROLES_FILE_NOT_FOUND -> terminal BLOCKED, error_code ROLES_FILE_NOT_FOUND, next_agent STOP
+ROLES_FILE_AMBIGUOUS -> terminal BLOCKED, error_code ROLES_FILE_AMBIGUOUS, next_agent STOP
 INPUT_INVALID -> terminal FAILED, error_code INPUT_INVALID, next_agent STOP
 DOCUMENT_NOT_FOUND -> terminal FAILED, error_code DOCUMENT_NOT_FOUND, next_agent STOP
 anything else -> QA manifest FAILED, error_code VALIDATION_FAILED, terminal false, next_agent STOP
@@ -294,7 +301,7 @@ If `CHECKLIST_FAILED` has exhausted normal budget, terminal `FAILED` with `QA_RE
 1. If QA is `CHECKLIST_PASSED`, no consolidation is requested, and no `06-repair-attempt-N` was produced earlier in the run, create canonical `06-repair-skipped/manifest.json` and `06-repair-skipped/content.md` with `STATUS: SKIPPED`, `phase: REPAIR`, `next_agent: prd-pipeline`, `retry_count` unchanged, and explicit reason. This pair is required before REPORT when the run reached a passing verdict without repair.
 2. Enter repair only after a QA result mapped exactly to `status: SUCCESS`, `qa_verdict: CHECKLIST_FAILED`, `error_code: CHECKLIST_FAILED`, `terminal: false`, and selected author `next_agent`, and only when `retry_count < retry_limit`.
 3. Create `06-repair-attempt-N` artifacts before dispatch. Give same selected author complete original author inputs plus full checker body, exact target path, current document content, unchanged Session Version Decision, and a correction-only instruction. Explicitly reuse `working_version`; original ADD_NEW intent has already been consumed. Do not truncate or summarize checker findings.
-4. Require non-empty correction output. Verify exact target exists with `Read` and compare actual history to Session Version Decision and `baseline_history` using AUTHOR's history check. Never accept another version row as repair. Record corrected self-check claims and full raw response.
+4. Require non-empty correction output whose trimmed first line is `AUTHOR_COMPLETE`. Verify exact target exists with `Read` and compare actual history to Session Version Decision and `baseline_history` using AUTHOR's history check. Never accept another version row as repair. Record corrected self-check claims and full raw response.
 5. Increment `retry_count` only after author correction has returned and exact target verification succeeds. Never increment for a failed dispatch, a checker failure, or planned repair.
 6. Rerun Phase 5 with next QA attempt. If normal budget is exhausted after a failed checklist result, terminal `FAILED` with `QA_RETRY_EXHAUSTED`.
 7. Optional consolidation occurs only once after clean `CHECKLIST_PASSED`: create `06-consolidation-attempt-1`, set `consolidation_attempts: 1` without changing normal `retry_count`, run same author using consolidation recommendations and unchanged Session Version Decision (no new row or bump), verify history as in AUTHOR, then create following QA recheck. If recheck regresses, terminal `FAILED` with `CONSOLIDATION_REGRESSION`; if it passes, record `consolidation=passed`. Consolidation may coexist with prior repair attempts or `06-repair-skipped`; it does not replace their canonical history.
