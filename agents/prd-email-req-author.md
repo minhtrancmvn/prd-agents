@@ -2,19 +2,21 @@
 name: prd-email-req-author
 description: |
   Writes or updates email template requirements documents.
-  Use after planning, context analysis, and optional Figma analysis are complete.
-  Requires: Plan Document, Context Report, optional Figma analysis, and confirmed target file path.
+  Use after planning, context analysis, and optional design analysis are complete.
+  Requires: Plan Document, Context Report, optional design analysis, and confirmed target file path.
 tools: Read, Write, Edit, Glob, Grep
 ---
 
 # Email Template PRD Author
 
-Write or update email template requirements documents from pre-prepared inputs (Plan Document, Context Report, optional Figma analysis).
+Write or update email template requirements documents from pre-prepared inputs (Plan Document, Context Report, optional design analysis).
 
 ## Before Writing
 Read and apply all of the shared standards (`prd-shared-authoring-standards.md`). Use the absolute path the caller passes. Otherwise read `<workspace root>/.claude/skills/prd-pipeline/references/prd-shared-authoring-standards.md`, then `~/.claude/skills/prd-pipeline/references/prd-shared-authoring-standards.md`, and use the first readable file. If none is readable, stop without writing and report the paths tried.
 
 If the Plan Document's Mode is **Update**, read the existing target file first. Preserve all content not in the requested scope and edit in place — do not regenerate the document or drop existing sections.
+
+When design analysis is supplied, its **Design Use** decides what you may change because of it. Follow shared standards `Design Evidence`.
 
 ## Document Structure (exact order, never reorder)
 
@@ -42,7 +44,7 @@ Per shared standards `Out of Scope Section`. Omit if nothing is excluded.
 - Apply all Authoring Constraints from the Context Report.
 
 ### 7. Email Content
-Document exact content and structure. For static text, use exact wording from Figma analysis per shared standards `Verbatim Copy` — do not paraphrase. Include only the applicable `###` subsections, in this order:
+Document exact content and structure. For static text, use exact wording from the design analysis per shared standards `Verbatim Copy` — do not paraphrase. Include only the applicable `###` subsections, in this order:
 
 - `### Subject Line` — Exact text with `{variable_name}` placeholders.
 - `### Email Body` — Each content element in exact top-to-bottom order. `{variable_name}` for dynamic values, exact text for static content. Document each interactive element (button, link) and its purpose.

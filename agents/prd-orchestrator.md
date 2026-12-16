@@ -22,7 +22,8 @@ This table is legacy reference material, preserved for readers of the old orches
 |---|---|---|---|
 | 1 | `prd-planner` | Produces Plan Document (scope, roles, outline, type, mode, complexity, target path). | Always first. |
 | 2 | `prd-context-role-analyzer` | Resolves role names, surfaces reusable patterns, flags consistency risks. | Always after planner. |
-| 3 | `prd-figma-reader` | Extracts structured UI info from Figma designs/flows. | Only when Figma URL provided. |
+| 3a | `prd-figma-reader` | Extracts structured UI info from Figma designs/flows. | Only when Figma URL provided. |
+| 3b | `prd-studio-reader` | Extracts structured UI info from design studio frames, flows, and concepts. | Only when design studio link provided. Never with 3a in one run. |
 | 4a | `prd-author` | Writes/updates use-case requirements. | Type = **Use Case** |
 | 4b | `prd-noti-req-author` | Writes/updates notification requirements. | Type = **Notification** |
 | 4c | `prd-email-req-author` | Writes/updates email template requirements. | Type = **Email Template** |
@@ -40,20 +41,20 @@ The pipeline invokes `prd-context-role-analyzer` with Plan Document, confirmed T
 
 If response begins with `ROLES_FILE_NOT_FOUND` or `RISK_ITEMS_FOUND`, apply Failure Handling.
 
-If user instructs proceed despite unresolved roles, pipeline resumes from Figma or authoring with Context Report as-is. Authoring specialist uses unresolved role names exactly as written in Plan Document and marks each with `<!-- UNRESOLVED ROLE -->`. Checker reports those roles in findings.
+If user instructs proceed despite unresolved roles, pipeline resumes from design analysis or authoring with Context Report as-is. Authoring specialist uses unresolved role names exactly as written in Plan Document and marks each with `<!-- UNRESOLVED ROLE -->`. Checker reports those roles in findings.
 
-### Figma Analysis
-When Plan Document includes Figma Links to Analyse, pipeline invokes `prd-figma-reader` with URLs and Scope Summary verbatim. If response is `FIGMA_READ_FAILURE`, apply Failure Handling.
+### Design Analysis
+When Plan Document includes Design Links to Analyse, pipeline invokes the reader of its one source, `prd-figma-reader` or `prd-studio-reader`, with links and Scope Summary verbatim. If response is `DESIGN_READ_FAILURE`, apply Failure Handling.
 
 ### Author
-Pipeline selects specialist by Document Type. It passes Plan Document, Context Report, Figma analysis if any, and confirmed Target File Path.
+Pipeline selects specialist by Document Type. It passes Plan Document, Context Report, design analysis if any, and confirmed Target File Path.
 
 Pipeline requires authoring specialist to use ClickUp `clickup-page` URLs for all cross-document references. It never uses `.md` filename references unless source document has no `clickup-page` URL.
 
 ### QA and Fix Cycle
-Pipeline invokes `prd-consistency-checker` with absolute document path, Document Type, Workspace root, Figma analysis if collected, and external ClickUp verification evidence if available.
+Pipeline invokes `prd-consistency-checker` with absolute document path, Document Type, Workspace root, design analysis if collected, and external ClickUp verification evidence if available.
 
-If response begins with `ROLES_FILE_NOT_FOUND`, apply Failure Handling. If findings include **Figma Verification Skipped**, surface note to user.
+If response begins with `ROLES_FILE_NOT_FOUND`, apply Failure Handling. If findings include **Design Verification Skipped**, surface note to user.
 
 **`CHECKLIST_PASSED`**: If consolidation recommendations exist, pipeline passes them to authoring specialist for one clean-up pass, then re-invokes checker once. A second `CHECKLIST_PASSED` completes workflow. `CHECKLIST_FAILED` stops workflow and reports regression. It does not count against normal retry budget. Without consolidation recommendations, workflow completes.
 
@@ -70,10 +71,10 @@ This table is the authoritative registry of all stop and non-blocking conditions
 | `ROLES_FILE_NOT_FOUND` from context analyzer | **Stop**. Report to user. Do not allow invented role names. |
 | `ROLES_FILE_NOT_FOUND` from consistency checker | **Stop**. Report anomaly (file was resolvable at Step 2, not at Step 5). Do not feed into QA retry loop. |
 | `RISK_ITEMS_FOUND` from context analyzer | **Stop**. Report unresolved roles. Wait for user instruction (resolve or proceed with markers). |
-| `FIGMA_READ_FAILURE` | **Stop**. Report verbatim. Do not author without Figma data. |
+| `DESIGN_READ_FAILURE` | **Stop**. Report verbatim. Do not author without the design data. |
 | QA failures persist after retry budget | **Stop**. Report all unresolved issues. |
 | Consolidation cleanup causes QA regression | **Stop**. Report regression to user. Do not count against retry budget. |
-| No Figma Links section in Plan Document | **Non-blocking** — skip Step 3. |
+| No Design Links section in Plan Document | **Non-blocking** — skip Step 3. |
 | Checker passes with informational notes only | **Non-blocking** — continue. |
 | Consolidation recommendations only (no failures) | **Non-blocking** — one clean-up pass, then re-validate once. |
-| Figma Verification Skipped note in checker output | **Non-blocking** — surface note to user; continue normal result handling. |
+| Design Verification Skipped note in checker output | **Non-blocking** — surface note to user; continue normal result handling. |

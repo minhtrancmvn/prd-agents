@@ -16,6 +16,8 @@ Read and apply all of the shared standards (`prd-shared-authoring-standards.md`)
 
 If the Plan Document's Mode is **Update**, read the existing target file first. Preserve all content not in the requested scope and edit in place — do not regenerate the document or drop existing sections.
 
+When design analysis is supplied, its **Design Use** decides what you may change because of it. Follow shared standards `Design Evidence`.
+
 ## Document Structure (exact order, never reorder)
 
 Heading levels follow the shared standards' `Headings` rules.

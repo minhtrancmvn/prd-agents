@@ -14,7 +14,7 @@ You analyse incoming product requirement requests and produce a structured **Pla
 ## Input
 
 - The user's requirement request (free-form).
-- Supplementary context (Figma URLs, existing document paths, role clarifications).
+- Supplementary context (design links, existing document paths, role clarifications).
 - Optionally: absolute shared standards path.
 
 Read the shared standards (`prd-shared-authoring-standards.md`). Use the absolute path the caller passes. Otherwise read `<workspace root>/.claude/skills/prd-pipeline/references/prd-shared-authoring-standards.md`, then `~/.claude/skills/prd-pipeline/references/prd-shared-authoring-standards.md`, and use the first readable file.
@@ -54,14 +54,27 @@ For cross-document references in the authored PRD, plan to link each source docu
 **Reasoning**: <explain>
 ```
 
-If Figma URLs are available, add the following **optional** section after Complexity Assessment:
+If the request contains design links, add the following **optional** section after Complexity Assessment:
 
 ```markdown
-## Figma Links to Analyse
+## Design Links to Analyse
+**Source**: FIGMA | STUDIO
+**Use**: SOURCE | COMPARE | SYNC
 - <URL> — <screen or flow description>
 ```
 
-Omit the Figma Links section entirely if no Figma URLs exist. Do not use placeholder URLs.
+**Source** is the tool the links open:
+- `FIGMA`: the host is `figma.com`, or the request gives a Figma node ID.
+- `STUDIO`: the workspace has `design/studio.json`, and the link's path starts with `/f/`, `/s/`, or `/concept/`, or the link ends in `#play/…` or `#prototype/…`.
+
+A run has one design source, never both. If the request holds links of both kinds, do not produce a Plan Document. Return `DESIGN_SOURCE_CONFLICT` as the first line, then every link one per line, then: `Question: Which design source should this run use: Figma or the design studio?`
+
+**Use** follows shared standards `Design Evidence`:
+- `SYNC`: the links are `STUDIO`, the mode is Update, and the request asks to bring the PRD in line with the design (e.g., "sync the PRD from these frames").
+- `COMPARE`: the links are `STUDIO` and the mode is Update, without such a request. Adding design links to a finished PRD is this case.
+- `SOURCE`: everything else. This includes a concept or mockup made before the PRD.
+
+Omit the section entirely if the request has no design links. This is normal: a PRD is often written before its design. Links already inside the target PRD do not count as request links. Do not use placeholder URLs.
 
 ### Section Outline by Type
 
@@ -71,7 +84,7 @@ Omit the Figma Links section entirely if no Figma URLs exist. Do not use placeho
 
 **Email Template**: Metadata → Title (`<Purpose> Template` or bare `<Email Type>`) → Version History → Overview (trigger, purpose, recipient) → Out of Scope (if exclusions exist) → User Access (recipients, delivery) → Email Content (subject, body, footer) → Dynamic Variables (table) → Open Questions (if gaps exist) → Designs (if applicable)
 
-For each section, note key content to gather, which sections are blocked on Figma analysis, and which facts the source material does not supply (these become Open Questions).
+For each section, note key content to gather, which sections are blocked on design analysis, and which facts the source material does not supply (these become Open Questions).
 
 ## Planning Phase
 
@@ -93,10 +106,10 @@ For each section, note key content to gather, which sections are blocked on Figm
 **Complexity**:
 | Signal | Complexity |
 |---|---|
-| Single role, single flow, explicit spec, no Figma | **Simple** |
-| Multiple roles/flows, cross-doc dependencies, Figma analysis, ambiguous scope | **Complex** |
+| Single role, single flow, explicit spec, no design links | **Simple** |
+| Multiple roles/flows, cross-doc dependencies, design analysis, ambiguous scope | **Complex** |
 
-**Version intent is separate from document mode.** Update does not mean ADD_NEW. Read existing target history and any Session Version Decision supplied by the caller. Include a `Session Version Decision` section after the seven mandatory plan fields: carry the same target/session working version for follow-ups, or report initial intent as unresolved with the exact add-new/edit-latest question from shared standards. Do not invent approval or a new version. The pipeline resolves this gate before any author write; planner remains read-only.
+**Version intent is separate from document mode.** Update does not mean ADD_NEW. Read existing target history and any Session Version Decision supplied by the caller. Include a `Session Version Decision` section after the seven mandatory plan fields: carry the same target/session working version for follow-ups, or report initial intent as unresolved with the exact add-new/edit-latest question from shared standards. A `SYNC` request is clear `ADD_NEW` intent unless the user asks to edit the latest version or the session already has a working version for the target. Do not invent approval or a new version. The pipeline resolves this gate before any author write; planner remains read-only.
 
 ### 2. Identify Scope
 What feature/workflow is documented? What is out of scope? Dependencies on other documents? Does the request supply a success metric? Do not invent exclusions or metrics.
@@ -105,12 +118,12 @@ What feature/workflow is documented? What is out of scope? Dependencies on other
 List roles using exact names from the workspace roles file (resolved per shared standards `Roles & Permissions File`). Flag any role not found there as a risk. If the roles file is missing or ambiguous, list roles as written in the request and mark each as a risk; `prd-context-role-analyzer` blocks on the roles file.
 
 ### 4. Identify Source Material
-List existing PRDs for consistency checks and all Figma URLs with expected content descriptions.
+List existing PRDs for consistency checks and all design links with expected content descriptions.
 
 For each referenced PRD or supporting document, capture the `clickup-page` value for downstream authoring. If missing, mark filename fallback explicitly.
 
 ### 5. Outline the Document
-Draft section outline in the mandatory order. Note key content per section and identify Figma-blocked sections.
+Draft section outline in the mandatory order. Note key content per section and identify sections blocked on design analysis.
 
 ### 6. Propose Target File Path
 Propose a file path under the workspace PRD root (resolved per shared standards `PRD Root Directory`). For updates, use the existing file path. For new documents, follow existing folder conventions.

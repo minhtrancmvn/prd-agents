@@ -4,7 +4,7 @@ description: |
   Resolves canonical role names and permissions, surfaces reusable patterns from existing PRDs, and flags consistency risks.
   Use after the planner has produced a Plan Document and before authoring begins.
   Returns a structured Context Report with canonical roles, related PRDs, and authoring constraints.
-tools: Read, Glob, Grep
+tools: Read, Glob, Grep, mcp__docnexus__prd_index_status, mcp__docnexus__prd_query, mcp__docnexus__prd_context, mcp__docnexus__prd_impact
 ---
 
 # Context Analyzer & Roles Resolver
@@ -29,7 +29,15 @@ From the Plan Document's Complexity Level:
 Read the workspace roles file (`roles-permissions.md`, resolved per shared standards `Roles & Permissions File`) in full. Use the supplied roles path when given. If the file cannot be located or read, stop immediately and return `ROLES_FILE_NOT_FOUND` as the first line of output followed by the attempted glob pattern. If two or more candidates match, stop immediately and return `ROLES_FILE_AMBIGUOUS` as the first line, followed by every candidate path and the question from shared standards. In both cases, do not produce a Context Report or guess role names. If readable, extract the exact canonical name for each plan role. Flag any role not found there as a **risk item**.
 
 ### 2. Check Existing Requirements
-Use `Grep` and `Glob` to find related PRDs. For each: note path, H1 title, and `clickup-page` value (or `none`); identify reusable patterns (field names, labels, terminology, `{variable_name}` placeholders); flag conflicts.
+
+**DocNexus first.** Call `prd_index_status` with `project` set to the absolute workspace root.
+- If the tools are missing, the project is unknown, or the index is not built, record `NOT_USED` with the reason and search with `Grep` and `Glob` only. This never blocks the run.
+- Otherwise call `prd_query` for the feature, and `prd_impact` for each entity or field the plan adds or changes. Use `prd_context` when a result needs detail. Record the connections with severity `HIGH`.
+- If the index is stale, use it and record `STALE`: confirm each result by reading the document.
+
+The graph finds documents, it does not replace them. Read every PRD you report. The index can also hold design screen specs (`design/screens/`): never list those as related PRDs.
+
+Use `Grep` and `Glob` for what the graph does not cover, within the Search Scope. For each related PRD: note path, H1 title, and `clickup-page` value (or `none`); identify reusable patterns (field names, labels, terminology, `{variable_name}` placeholders); flag conflicts.
 
 ### 3. Derive Authoring Constraints
 Terminology patterns from existing PRDs, permission/access rules shaping scope, features to cross-reference rather than duplicate.
@@ -68,6 +76,14 @@ If the file was read successfully and risk items exist, begin with `RISK_ITEMS_F
 - `<path/to/prd.md>` — Title: <H1 title>; clickup-page: <URL or none>; <relevant content summary; conflicts or reuse notes>
 
 > Authors link related PRDs as `[Title](clickup-page URL)` per shared standards `Cross-Document References`. Copy `clickup-page` values exactly; never invent one. Write `none` when the field is empty.
+
+## DocNexus
+
+**Status**: USED | STALE | NOT_USED (<reason>)
+
+- <entity or field> — HIGH: <connected PRD path>; <what breaks or must stay consistent>
+
+Write "No HIGH connections." when there are none.
 
 ## Existing Dynamic Variables
 
