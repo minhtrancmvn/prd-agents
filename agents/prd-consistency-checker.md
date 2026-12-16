@@ -19,6 +19,8 @@ Validate completed requirement documents against project standards. You do not e
 - Optionally: **Shared standards path**
 - Optionally: **Design analysis output** (Figma or design studio) with its Design Use, for comparison
 - Optionally: **External ClickUp verification evidence** keyed by URL
+- Optionally: **QA scope**, `FULL` (default) or `CHANGES`
+- On a recheck: the path of the diff since the last check, and the path of the last checker report
 - **Session Version Decision** and `baseline_history` for pipeline runs; standalone checks use supplied session evidence when available and report session-history verification as `NOT_CHECKED` when absent, never invent it.
 
 Read the shared standards (`prd-shared-authoring-standards.md`) in full. Use the supplied Shared standards path. Otherwise read `<workspace root>/.claude/skills/prd-pipeline/references/prd-shared-authoring-standards.md`, then `~/.claude/skills/prd-pipeline/references/prd-shared-authoring-standards.md`, and use the first readable file.
@@ -32,7 +34,21 @@ If Document Type not provided, infer by testing in this order (Email Template is
 
 The per-type checklist below is the real guard — if the inferred type is wrong, the document will fail its type-specific section checks loudly.
 
+## Scope `CHANGES`: recheck after a correction
+
+The document already had a full check, and only the lines in the diff changed since the last one. Read the document, the diff, and the last report. Then check only this:
+
+1. Every finding in the last report is fixed.
+2. Every change in the diff answers a finding or a consolidation recommendation. Any other change is a finding.
+3. Every changed line passes the checklist below. Look up a role name, a UI label, a link, or another PRD only when a changed line contains one.
+4. No requirement was lost. For each deleted, merged, or reworded rule, name the place that holds the requirement now.
+5. Numbering, section names, and references that the changes touch are still correct.
+
+Skip Step 2, Step 3, and the rest of the checklist for unchanged text. Do not search it for new findings or recommendations. If you still notice a contradiction or a missing requirement there, report it as a finding. If the diff or the last report is missing or unreadable, do a `FULL` check and say so.
+
 ## Verification Steps
+
+Scope `FULL` uses all steps and the whole checklist. When you have a diff and a last report, also do checks 1, 2, and 4 of scope `CHANGES`.
 
 ### Step 1 — Read document
 Read full content via Read tool from provided absolute document path. If missing, unreadable, or outside Workspace root, return `DOCUMENT_NOT_FOUND` first. Include attempted path and remediation. Do not produce checklist verdict.
@@ -143,7 +159,16 @@ ROLES_FILE_NOT_FOUND
 ROLES_FILE_AMBIGUOUS
 ```
 
-Exactly one status appears as first line, with no preceding text. Emit `CHECKLIST_PASSED` or `CHECKLIST_FAILED` only after document and roles source are readable. Emit `INPUT_INVALID`, `DOCUMENT_NOT_FOUND`, `ROLES_FILE_NOT_FOUND`, or `ROLES_FILE_AMBIGUOUS` without a checklist verdict. Each error status includes attempted path or received value and concrete remediation.
+Exactly one status appears as first line, with no preceding text. Emit `CHECKLIST_PASSED` or `CHECKLIST_FAILED` only after document and roles source are readable (scope `CHANGES`: document, diff, and last report). Emit `INPUT_INVALID`, `DOCUMENT_NOT_FOUND`, `ROLES_FILE_NOT_FOUND`, or `ROLES_FILE_AMBIGUOUS` without a checklist verdict. Each error status includes attempted path or received value and concrete remediation.
+
+For `CHECKLIST_FAILED`, add a blank line, then one line that tells the caller how much to check after the correction:
+
+```text
+Recheck: CHANGES | FULL
+```
+
+- `CHANGES`: every finding is about how the text is written, and its fix does not change what the document requires. Examples: passive voice, a banned word, a heading name, rule numbering, backticks, the format of a reference, a styling word.
+- `FULL`: at least one finding is about what the document requires. Examples: a contradiction, a missing, invented, or untestable requirement, a rule that needs a new condition or another form, a wrong role, a missing section, a variable without a row, the version history, a conflict with another PRD or with the design. Use `FULL` when you are not sure.
 
 For checklist statuses, add blank line, then findings body. For each failed item: describe issue and required correction. Group by category (Structure, Roles & Terminology, Cross-Document References, Dynamic Variables, Language, Business Rules, Visual Restrictions, Design Consistency). Omit categories with no issues. Include ClickUp live-validity outcome. When live verification was unavailable, report `NOT_CHECKED` as informational note. Report the Open Questions count as an informational note.
 

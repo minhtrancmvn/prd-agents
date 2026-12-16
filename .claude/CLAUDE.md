@@ -26,10 +26,11 @@ A change is complete only when everything it touches agrees:
 
 | Change | Also update |
 |---|---|
-| Add, rename, or remove an agent | `CANONICAL_AGENTS` in the validator, the `SKILL.md` frontmatter, the contract's specialist table, `prd-orchestrator.md`, and in `README.md` the contents table, the specialist count, and the inventory check |
+| Add, rename, or remove an agent | `CANONICAL_AGENTS` in the validator, the `SKILL.md` frontmatter, the contract's specialist table, and in `README.md` the contents table, the specialist count, and the inventory check |
 | Add another kind of component, or move one | `SOURCES` in `install.py`, its tests, and the README's Installation section |
 | Change what the installer does or its options | `tests/test_install.py`, the README's Installation section, and this file |
 | Change a phase, status, error code, or manifest field | The validator and its tests, the contract, the artifact format, `SKILL.md`, and `README.md` |
+| Add or change a document type | `prd-author.md`, the checker's checklist for the type, and the planner's section outline |
 | Change an authoring rule | The shared standards first, then `prd-consistency-checker.md` |
 | Change an agent's `tools:` line | The test that pins the exact list. Readers, the planner, the context analyzer, and the checker stay read-only |
 

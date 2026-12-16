@@ -6,7 +6,7 @@ description: |
   optional read-only design analysis (Figma or design studio), type-specific authoring, QA, and bounded
   repair. Use for end-to-end PRD requests. Do NOT use for a single specialist
   stage when its prepared inputs already exist.
-version: 1.1.0
+version: 1.2.0
 user-invocable: true
 context: fork
 allowed-tools:
@@ -31,8 +31,6 @@ routing:
     - prd-figma-reader
     - prd-studio-reader
     - prd-author
-    - prd-noti-req-author
-    - prd-email-req-author
     - prd-consistency-checker
   complexity: Complex
   category: domain
@@ -71,11 +69,11 @@ Hardcoded behaviors:
 ### CANNOT
 
 - Replace an unavailable Update target with a different path.
-- Write requirement content directly instead of using type-specific author worker.
+- Write requirement content directly instead of using `prd-author`.
 - Read a design when no design link is planned, or read two design sources in one run.
 - Write to `design/`. Report stale screen specs; the caller updates them.
 - Treat missing live ClickUp evidence as proof of validity.
-- Repair after normal retry budget is exhausted or consolidate more than once.
+- Repair after normal retry budget is exhausted, consolidate more than once, or consolidate after a repair.
 - Convert a failed, blocked, empty, malformed, or ambiguous worker result into success.
 
 ### Anti-patterns
@@ -217,7 +215,7 @@ Return complete Context Report only. Do not author target requirement. Do not in
 **Actions:**
 
 1. Inspect Plan Document Design Links to Analyse section, not guessed URLs. Design links already inside the target PRD are not request links.
-2. If no links exist, create both `03-design/manifest.json` and `03-design/content.md` with `STATUS: SKIPPED`, `PHASE: DESIGN`, `design_source: "NONE"`, and non-empty reason `No design links supplied in Plan Document.` Set `NEXT_AGENT` to selected author. This is the normal path when the PRD comes before its design: continue, and do not ask for a design.
+2. If no links exist, create both `03-design/manifest.json` and `03-design/content.md` with `STATUS: SKIPPED`, `PHASE: DESIGN`, `design_source: "NONE"`, and non-empty reason `No design links supplied in Plan Document.` Set `NEXT_AGENT` to `prd-author`. This is the normal path when the PRD comes before its design: continue, and do not ask for a design.
 3. If links exist, set `design_source` to the planned source. Persist links, node IDs, Design Use, Scope Summary verbatim, workspace root, target path, and prior artifact paths before dispatch.
 4. For `COMPARE` and `SYNC`, run the drift check (see below) for the target and save its output as `03-design/design-drift.json`. If it cannot run, pass `NOT_CHECKED` with the reason.
 5. Dispatch one reader with only supplied links and scope. Require full non-empty structured analysis.
@@ -255,26 +253,20 @@ Drift never fails or blocks a run.
 
 ### Phase 4: AUTHOR
 
-**Goal:** Dispatch exact author specialist, confirm requested target exists, and preserve author self-check claims.
+**Goal:** Dispatch the author with the exact document type, confirm requested target exists, and preserve author self-check claims.
 
 **Actions:**
 
-1. Route exact normalized type:
-
-```text
-Use Case -> prd-author
-Notification -> prd-noti-req-author
-Email Template -> prd-email-req-author
-```
+1. Dispatch `prd-author` for every document type. Pass the exact normalized type: `Use Case`, `Notification`, or `Email Template`. It decides the sections.
 
 2. Persist full Plan Document, Context Report, design analysis with Design Use or explicit design skip artifact, absolute target path, absolute shared standards path, workspace root, explicit unresolved-role approval when present, and Session Version Decision including baseline history. Re-read current target before dispatch; if history conflicts with the decision, stop without writing.
-3. Dispatch selected author with all persisted inputs. Tell author to write only target path, follow shared standards, preserve Update content outside requested scope, and return the `AUTHOR_COMPLETE` block from shared standards `Verification`. Apply the selected working row only once; reused ADD_NEW is not another bump. Do not allow worker-selected substitute path.
+3. Dispatch the author with all persisted inputs. Tell author to write only target path, follow shared standards, preserve Update content outside requested scope, and return the `AUTHOR_COMPLETE` block from shared standards `Verification`. Apply the selected working row only once; reused ADD_NEW is not another bump. Do not allow worker-selected substitute path.
 4. Require non-empty author output whose trimmed first line is `AUTHOR_COMPLETE`. `AUTHOR_NEEDS_INPUT` means the pipeline passed incomplete inputs: terminate `FAILED` with `AUTHOR_INPUT_INVALID` and put the author's question in `Remediation`. Any other first line is `AUTHOR_WRITE_FAILURE`. Verify exact target path exists with `Read` after worker returns. Compare actual Version History with the Session Version Decision and `baseline_history`: one working row, no unauthorized added versions, unchanged historical rows except selected EDIT_LATEST row. A mismatch is `AUTHOR_WRITE_FAILURE`, not success. Persist raw worker output, actual table, Open Questions count, and output-backed self-check claims in author manifest.
 5. For `UPDATE`, if target missing, do not substitute a new path. For `CREATE`, target must still be exactly planned absolute target path.
 
-**Artifact:** `04-author/manifest.json` and `04-author/content.md`, including selected author, exact target, full inputs, raw output, Read verification, and self-check claims.
+**Artifact:** `04-author/manifest.json` and `04-author/content.md`, including document type, exact target, full inputs, raw output, Read verification, and self-check claims.
 
-**Gate:** Valid type routing, author non-empty output, exact target path exists and can be Read, target/type/mode match plan, and author artifact pair complete.
+**Gate:** Valid document type, author non-empty output, exact target path exists and can be Read, target/type/mode match plan, and author artifact pair complete.
 
 **Failure:** `FAILED` with `AUTHOR_INPUT_INVALID` or `AUTHOR_WRITE_FAILURE`; missing target after write is `DOCUMENT_NOT_FOUND`. Create terminal summary. Proceed only to checker after gate passes.
 
@@ -286,7 +278,8 @@ Email Template -> prd-email-req-author
 
 1. Preflight checker inputs before dispatch: target path must be absolute and readable with `Read`; document type must be exact; workspace root must exist; Context Report role source state must be available. Preflight failure is terminal `INPUT_INVALID` or `DOCUMENT_NOT_FOUND`; do not call checker.
 2. Create `05-qa-attempt-N` artifacts before dispatch. Persist target path, document type, absolute workspace root, resolved roles path, shared standards path, design analysis with Design Use or skip, Context Report role evidence, `clickup_verification_status: NOT_CHECKED|VERIFIED`, exact external ClickUp verification evidence or `NONE`, retry state, and author artifact path. Without authorized evidence, require checker to perform URL syntax-only checks and report live ClickUp validity as `NOT_CHECKED`; never infer it.
-3. Dispatch `prd-consistency-checker` read-only with resolved roles path, shared standards path, Session Version Decision, and `baseline_history`; require comparison against actual history, not only author claims. Persist this evidence in QA content. Require trimmed first line to equal exactly one documented status and full non-empty body:
+3. Set `qa_scope`. The first attempt is always `FULL`. A recheck is `CHANGES` or `FULL` as Phase 6 decides. For every recheck, confirm that `changes.diff` and the last checker report are readable, and pass their absolute paths.
+4. Dispatch `prd-consistency-checker` read-only with QA scope, resolved roles path, shared standards path, Session Version Decision, and `baseline_history`; require comparison against actual history, not only author claims. Persist this evidence in QA content. Require trimmed first line to equal exactly one documented status and full non-empty body:
 
 ```text
 CHECKLIST_PASSED
@@ -297,9 +290,10 @@ ROLES_FILE_NOT_FOUND
 ROLES_FILE_AMBIGUOUS
 ```
 
-4. Parse whole trimmed first line, not first token. Map each documented status by exclusive state machine. Reject every unsupported or mixed status as `VALIDATION_FAILED`. Preserve full checker body in content artifact and normalize findings.
+5. Parse whole trimmed first line, not first token. Map each documented status by exclusive state machine. Reject every unsupported or mixed status as `VALIDATION_FAILED`. Preserve full checker body in content artifact and normalize findings.
+6. On `CHECKLIST_FAILED`, read the checker's `Recheck:` line into `recheck_scope`. Anything but exactly `CHANGES` is `FULL`.
 
-**Artifact:** `05-qa-attempt-N/manifest.json` and `05-qa-attempt-N/content.md` with `qa_verdict`, all checker findings, current retry count/limit, consolidation count, and explicit ClickUp verification status/evidence.
+**Artifact:** `05-qa-attempt-N/manifest.json` and `05-qa-attempt-N/content.md` with `qa_verdict`, `qa_scope`, `recheck_scope` after a failed check, all checker findings, current retry count/limit, consolidation count, and explicit ClickUp verification status/evidence.
 
 **Gate:** Preflight passes, non-empty checker result has exactly one supported whole first line, complete artifact pair, and target/document facts match author result.
 
@@ -307,7 +301,7 @@ ROLES_FILE_AMBIGUOUS
 
 ```text
 CHECKLIST_PASSED -> QA manifest SUCCESS, qa_verdict CHECKLIST_PASSED, error_code NONE; continue to canonical Phase 6 skipped pair or optional consolidation
-CHECKLIST_FAILED -> QA manifest SUCCESS, qa_verdict CHECKLIST_FAILED, error_code CHECKLIST_FAILED, terminal false, next_agent selected author; repair if retry_count < retry_limit
+CHECKLIST_FAILED -> QA manifest SUCCESS, qa_verdict CHECKLIST_FAILED, error_code CHECKLIST_FAILED, terminal false, next_agent prd-author; repair if retry_count < retry_limit
 ROLES_FILE_NOT_FOUND -> terminal BLOCKED, error_code ROLES_FILE_NOT_FOUND, next_agent STOP
 ROLES_FILE_AMBIGUOUS -> terminal BLOCKED, error_code ROLES_FILE_AMBIGUOUS, next_agent STOP
 INPUT_INVALID -> terminal FAILED, error_code INPUT_INVALID, next_agent STOP
@@ -321,19 +315,19 @@ If `CHECKLIST_FAILED` has exhausted normal budget, terminal `FAILED` with `QA_RE
 
 ### Phase 6: REPAIR AND RECHECK
 
-**Goal:** Apply bounded author correction from complete QA evidence, then rerun QA.
+**Goal:** Apply everything the checker reported in one bounded author pass, then recheck as much as that pass could have broken.
 
 **Actions:**
 
 1. If QA is `CHECKLIST_PASSED`, no consolidation is requested, and no `06-repair-attempt-N` was produced earlier in the run, create canonical `06-repair-skipped/manifest.json` and `06-repair-skipped/content.md` with `STATUS: SKIPPED`, `phase: REPAIR`, `next_agent: prd-pipeline`, `retry_count` unchanged, and explicit reason. This pair is required before REPORT when the run reached a passing verdict without repair.
-2. Enter repair only after a QA result mapped exactly to `status: SUCCESS`, `qa_verdict: CHECKLIST_FAILED`, `error_code: CHECKLIST_FAILED`, `terminal: false`, and selected author `next_agent`, and only when `retry_count < retry_limit`.
-3. Create `06-repair-attempt-N` artifacts before dispatch. Give same selected author complete original author inputs plus full checker body, exact target path, current document content, unchanged Session Version Decision, and a correction-only instruction. Explicitly reuse `working_version`; original ADD_NEW intent has already been consumed. Do not truncate or summarize checker findings.
-4. Require non-empty correction output whose trimmed first line is `AUTHOR_COMPLETE`. Verify exact target exists with `Read` and compare actual history to Session Version Decision and `baseline_history` using AUTHOR's history check. Never accept another version row as repair. Record corrected self-check claims and full raw response.
+2. Enter repair only after a QA result mapped exactly to `status: SUCCESS`, `qa_verdict: CHECKLIST_FAILED`, `error_code: CHECKLIST_FAILED`, `terminal: false`, and `next_agent: prd-author`, and only when `retry_count < retry_limit`.
+3. Create `06-repair-attempt-N` artifacts before dispatch, and copy the target to `before.md` in that directory. Give `prd-author` complete original author inputs plus full checker body, exact target path, current document content, unchanged Session Version Decision, and a correction-only instruction: fix every finding and apply the consolidation recommendations in the same pass, as its `Correcting After QA` section says. Explicitly reuse `working_version`; original ADD_NEW intent has already been consumed. Do not truncate or summarize checker findings.
+4. Require non-empty correction output whose trimmed first line is `AUTHOR_COMPLETE`. Verify exact target exists with `Read` and compare actual history to Session Version Decision and `baseline_history` using AUTHOR's history check. Never accept another version row as repair. Write the change with `diff -u before.md <absolute-target-path> > changes.diff` in the same directory (exit code `1` only means that the files differ), and list both files as artifacts. Record corrected self-check claims, skipped recommendations, and full raw response.
 5. Increment `retry_count` only after author correction has returned and exact target verification succeeds. Never increment for a failed dispatch, a checker failure, or planned repair.
-6. Rerun Phase 5 with next QA attempt. If normal budget is exhausted after a failed checklist result, terminal `FAILED` with `QA_RETRY_EXHAUSTED`.
-7. Optional consolidation occurs only once after clean `CHECKLIST_PASSED`: create `06-consolidation-attempt-1`, set `consolidation_attempts: 1` without changing normal `retry_count`, run same author using consolidation recommendations and unchanged Session Version Decision (no new row or bump), verify history as in AUTHOR, then create following QA recheck. If recheck regresses, terminal `FAILED` with `CONSOLIDATION_REGRESSION`; if it passes, record `consolidation=passed`. Consolidation may coexist with prior repair attempts or `06-repair-skipped`; it does not replace their canonical history.
+6. Rerun Phase 5 with next QA attempt. Its scope is `CHANGES` when the failed attempt has `recheck_scope: CHANGES`; otherwise it is `FULL`. If normal budget is exhausted after a failed checklist result, terminal `FAILED` with `QA_RETRY_EXHAUSTED`.
+7. Optional consolidation occurs only when the first QA attempt is `CHECKLIST_PASSED` with recommendations, and only once: create `06-consolidation-attempt-1`, set `consolidation_attempts: 1` without changing normal `retry_count`, run `prd-author` using consolidation recommendations and unchanged Session Version Decision (no new row or bump), verify history as in AUTHOR, write `before.md` and `changes.diff` as in steps 3 and 4, then create following QA recheck with scope `CHANGES`. If recheck regresses, terminal `FAILED` with `CONSOLIDATION_REGRESSION`; if it passes, record `consolidation=passed`. Never consolidate after a repair: the repair already applied the recommendations. Recommendations from a recheck go to `Notes`; they never start another pass.
 
-**Artifact:** `06-repair-skipped/manifest.json` and `06-repair-skipped/content.md` for clean QA without repair; `06-repair-attempt-N/manifest.json` and `06-repair-attempt-N/content.md` for correction; `06-consolidation-attempt-1/manifest.json` and `06-consolidation-attempt-1/content.md` for optional consolidation. Every pair records complete inputs/output, Read verification, and separate retry/consolidation counts.
+**Artifact:** `06-repair-skipped/manifest.json` and `06-repair-skipped/content.md` for clean QA without repair; `06-repair-attempt-N/manifest.json` and `06-repair-attempt-N/content.md` for correction; `06-consolidation-attempt-1/manifest.json` and `06-consolidation-attempt-1/content.md` for optional consolidation. Every correction and consolidation directory also holds `before.md` and `changes.diff`. Every pair records complete inputs/output, Read verification, and separate retry/consolidation counts.
 
 **Gate:** When the final QA verdict is `CHECKLIST_PASSED`, a Phase 6 artifact exists — `06-repair-skipped`, `06-consolidation-attempt-1`, or the `06-repair-attempt-N` pairs already recorded for this run; correction succeeds at exact target; retry increment occurs only after correction; recheck reaches `CHECKLIST_PASSED`; normal retries remain within limit; and consolidation attempts are at most one. A blocking QA terminal before a passing verdict carries no Phase 6 artifact.
 

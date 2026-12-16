@@ -49,7 +49,7 @@ PACKAGE_VALIDATOR_STUB = (
 SKILL_PATH = Path(__file__).parents[1] / "SKILL.md"
 SKILL_REQUIRED_FRONTMATTER = {
     "name: prd-pipeline",
-    "version: 1.1.0",
+    "version: 1.2.0",
     "user-invocable: true",
     "  - Agent",
     "  - Task",
@@ -70,8 +70,6 @@ SKILL_REQUIRED_AGENTS = {
     "prd-figma-reader",
     "prd-studio-reader",
     "prd-author",
-    "prd-noti-req-author",
-    "prd-email-req-author",
     "prd-consistency-checker",
 }
 SKILL_REQUIRED_REFERENCES = {
@@ -112,7 +110,7 @@ README_REQUIRED_STATUS_SIGNALS = {
     "ROLES_FILE_AMBIGUOUS",
     "PRD_ROOT_AMBIGUOUS",
 }
-ORCHESTRATOR_PATH = REPOSITORY_ROOT / "agents" / "prd-orchestrator.md"
+AUTHOR_PATH = REPOSITORY_ROOT / "agents" / "prd-author.md"
 FIGMA_READER_PATH = REPOSITORY_ROOT / "agents" / "prd-figma-reader.md"
 STUDIO_READER_PATH = REPOSITORY_ROOT / "agents" / "prd-studio-reader.md"
 PLANNER_PATH = REPOSITORY_ROOT / "agents" / "prd-planner.md"
@@ -124,8 +122,15 @@ STANDARDS_LOOKUP_PATHS = (
     "<workspace root>/.claude/skills/prd-pipeline/references/prd-shared-authoring-standards.md",
     "~/.claude/skills/prd-pipeline/references/prd-shared-authoring-standards.md",
 )
-AUTHOR_AGENTS = ("prd-author", "prd-noti-req-author", "prd-email-req-author")
-STANDARDS_READER_AGENTS = (*AUTHOR_AGENTS, "prd-consistency-checker", "prd-planner", "prd-context-role-analyzer")
+DOCUMENT_SECTIONS = {
+    "Use Case": ["Metadata", "Title", "Version History", "Overview", "Out of Scope", "User Access", "Core Functionality",
+                 "Business Rules", "Open Questions", "Flows", "Designs"],
+    "Notification": ["Metadata", "Title", "Version History", "Overview", "Out of Scope", "User Access",
+                     "Notification Content Requirements", "Dynamic Variables", "Open Questions", "Designs"],
+    "Email Template": ["Metadata", "Title", "Version History", "Overview", "Out of Scope", "User Access",
+                       "Email Content", "Dynamic Variables", "Open Questions", "Designs"],
+}
+STANDARDS_READER_AGENTS = ("prd-author", "prd-consistency-checker", "prd-planner", "prd-context-role-analyzer")
 CHECKER_FIRST_LINE_STATUSES = {
     "CHECKLIST_PASSED",
     "CHECKLIST_FAILED",
@@ -221,14 +226,13 @@ class SessionVersionContractTests(unittest.TestCase):
         self.assertIn("12-field envelope and manifest schema remain unchanged", text)
         self.assertIn("07-summary/content.md", text)
 
-    def test_all_authors_require_decision_and_reuse_it_for_repairs(self) -> None:
-        for name in ("prd-author", "prd-noti-req-author", "prd-email-req-author"):
-            with self.subTest(agent=name):
-                text = (REPOSITORY_ROOT / "agents" / f"{name}.md").read_text(encoding="utf-8")
-                for rule in ("Session Version Decision", "before any write", "working_version",
-                             "repair", "consolidation", "pre-session history"):
-                    self.assertIn(rule, text)
-                self.assertNotIn("do NOT add a new version row unless the user explicitly asks for one", text)
+    def test_author_requires_decision_and_reuses_it_for_repairs(self) -> None:
+        text = AUTHOR_PATH.read_text(encoding="utf-8")
+        for rule in ("Session Version Decision", "before any write", "working_version",
+                     "repair", "consolidation", "pre-session history"):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, text)
+        self.assertNotIn("do NOT add a new version row unless the user explicitly asks for one", text)
 
     def test_planner_separates_document_mode_from_version_intent(self) -> None:
         text = (REPOSITORY_ROOT / "agents" / "prd-planner.md").read_text(encoding="utf-8")
@@ -249,7 +253,7 @@ class SessionVersionContractTests(unittest.TestCase):
         self.assertIn("Session Version Decision", text)
         self.assertIn("Version intent unresolved", text)
         self.assertIn("caller must ask", text)
-        for agent in ("prd-author", "prd-noti-req-author", "prd-email-req-author", "prd-consistency-checker"):
+        for agent in ("prd-author", "prd-consistency-checker"):
             row = next(line for line in text.splitlines() if line.startswith(f"| `{agent}` |"))
             with self.subTest(agent=agent):
                 self.assertIn("Session Version Decision", row)
@@ -526,10 +530,7 @@ class DesignSourceContractTests(unittest.TestCase):
         standards = SHARED_STANDARDS_PATH.read_text(encoding="utf-8")
         for use in ("SOURCE", "COMPARE", "SYNC"):
             self.assertIn(f"| `{use}` |", standards)
-        for name in AUTHOR_AGENTS:
-            with self.subTest(agent=name):
-                text = (REPOSITORY_ROOT / "agents" / f"{name}.md").read_text(encoding="utf-8")
-                self.assertIn("Follow shared standards `Design Evidence`", text)
+        self.assertIn("Follow shared standards `Design Evidence`", AUTHOR_PATH.read_text(encoding="utf-8"))
 
     def test_sync_cannot_undo_newer_requirements(self) -> None:
         self.assertIn("when the spec is `stale`", STUDIO_READER_PATH.read_text(encoding="utf-8"))
@@ -548,9 +549,10 @@ class DesignSourceContractTests(unittest.TestCase):
 
 
 class SpecialistAgentContractTests(unittest.TestCase):
-    def test_legacy_orchestrator_routes_full_runs_to_prd_pipeline(self) -> None:
-        text = ORCHESTRATOR_PATH.read_text(encoding="utf-8")
-        self.assertIn("`prd-pipeline` is the executable coordinator", text)
+    def test_agent_files_are_exactly_the_canonical_agents(self) -> None:
+        files = {path.stem for path in (REPOSITORY_ROOT / "agents").glob("prd-*.md")}
+        self.assertEqual(files, SKILL_REQUIRED_AGENTS)
+        self.assertEqual(files | {"prd-pipeline"}, validator.CANONICAL_AGENTS)
 
     def test_figma_reader_distinguishes_sparse_data_from_tool_failure(self) -> None:
         text = FIGMA_READER_PATH.read_text(encoding="utf-8")
@@ -725,11 +727,20 @@ class SpecialistAgentContractTests(unittest.TestCase):
         self.assertIn("FIGMA_TOOLSETS", readme_text)
         self.assertIn("`inspect` toolset", readme_text)
 
-    def test_legacy_orchestrator_defers_to_authoritative_contract(self) -> None:
-        text = ORCHESTRATOR_PATH.read_text(encoding="utf-8")
-        self.assertIn("references/prd-pipeline-contract.md", text)
-        self.assertIn("not authoritative", text)
-        self.assertNotIn("confirms or overrides proposed Target File Path", text)
+    def test_checker_and_pipeline_agree_on_recheck_scope(self) -> None:
+        checker = CHECKER_PATH.read_text(encoding="utf-8")
+        skill = SKILL_PATH.read_text(encoding="utf-8")
+        self.assertIn("Recheck: CHANGES | FULL", checker)
+        self.assertIn("Use `FULL` when you are not sure", checker)
+        self.assertIn("Anything but exactly `CHANGES` is `FULL`", skill)
+        self.assertIn("The first attempt is always `FULL`", skill)
+        self.assertIn("No requirement was lost", checker)
+        self.assertIn("also do checks 1, 2, and 4 of scope `CHANGES`", checker)
+
+    def test_one_correction_pass_applies_findings_and_recommendations(self) -> None:
+        self.assertIn("fix every finding and apply the consolidation recommendations in the same pass", SKILL_PATH.read_text(encoding="utf-8"))
+        self.assertIn("Never consolidate after a repair", SKILL_PATH.read_text(encoding="utf-8"))
+        self.assertIn("## Correcting After QA", AUTHOR_PATH.read_text(encoding="utf-8"))
 
 
 class SharedStandardsContractTests(unittest.TestCase):
@@ -744,8 +755,7 @@ class SharedStandardsContractTests(unittest.TestCase):
 
     def test_standards_audience_covers_every_prd_agent(self) -> None:
         intro = self.standards().split("---", 1)[0]
-        for name in ("prd-author", "prd-noti-req-author", "prd-email-req-author",
-                     "prd-consistency-checker", "prd-planner", "prd-context-role-analyzer"):
+        for name in STANDARDS_READER_AGENTS:
             with self.subTest(agent=name):
                 self.assertIn(f"`{name}`", intro)
 
@@ -838,45 +848,33 @@ class SharedStandardsContractTests(unittest.TestCase):
         self.assertNotIn(OLD_STANDARDS_PATH, text)
         self.assertIn("`<absolute-loaded-skill-root>/references/prd-shared-authoring-standards.md`", text)
 
-    def test_authors_link_related_documents(self) -> None:
-        for name in AUTHOR_AGENTS:
-            with self.subTest(agent=name):
-                text = self.agent(name)
-                self.assertNotIn("No links to related documents", text)
-                self.assertIn("`Cross-Document References`", text)
+    def test_author_links_related_documents(self) -> None:
+        text = self.agent("prd-author")
+        self.assertNotIn("No links to related documents", text)
+        self.assertIn("`Cross-Document References`", text)
         analyzer = self.agent("prd-context-role-analyzer")
         self.assertNotIn("must not appear as links", analyzer)
         self.assertIn("clickup-page: <URL or none>", analyzer)
 
-    def test_authors_order_out_of_scope_and_open_questions(self) -> None:
-        for name, before_open_questions in (
-            ("prd-author", "Business Rules"),
-            ("prd-noti-req-author", "Dynamic Variables"),
-            ("prd-email-req-author", "Dynamic Variables"),
-        ):
-            with self.subTest(agent=name):
-                text = self.agent(name)
-                order = [
-                    text.index("Overview\n"),
-                    text.index("Out of Scope\n"),
-                    text.index("User Access\n"),
-                    text.index(f"{before_open_questions}\n"),
-                    text.index("Open Questions\n"),
-                    text.index("Designs\n"),
-                ]
-                self.assertEqual(order, sorted(order))
+    def test_author_lists_the_exact_sections_of_each_document_type(self) -> None:
+        text = self.agent("prd-author")
+        table = text.split("## Document Structure", 1)[1].split("## Sections of Every Type", 1)[0]
+        rows = [[cell.strip() for cell in line.strip("|").split("|")] for line in table.splitlines() if line.startswith("|")]
+        header, body = rows[0][1:], rows[2:]
+        self.assertEqual(header, list(DOCUMENT_SECTIONS))
+        for column, (document_type, sections) in enumerate(DOCUMENT_SECTIONS.items(), start=1):
+            with self.subTest(document_type=document_type):
+                self.assertEqual([row[column].removesuffix(" (if any)") for row in body if row[column]], sections)
+                self.assertIn(f"\n## {document_type}\n", text)
+        self.assertEqual(set(DOCUMENT_SECTIONS), validator.ALLOWED_DOCUMENT_TYPES - {"UNKNOWN"})
 
-    def test_authors_return_handoff_block(self) -> None:
-        for name in AUTHOR_AGENTS:
-            with self.subTest(agent=name):
-                text = self.agent(name)
-                self.assertIn("`AUTHOR_COMPLETE`", text)
-                self.assertIn("`AUTHOR_NEEDS_INPUT`", text)
+    def test_author_returns_handoff_block(self) -> None:
+        text = self.agent("prd-author")
+        self.assertIn("`AUTHOR_COMPLETE`", text)
+        self.assertIn("`AUTHOR_NEEDS_INPUT`", text)
 
-    def test_notification_author_uses_dynamic_variables_heading(self) -> None:
-        text = self.agent("prd-noti-req-author")
-        self.assertIn("### 8. Dynamic Variables", text)
-        self.assertNotIn("Content Parameters", text)
+    def test_author_uses_dynamic_variables_heading(self) -> None:
+        self.assertNotIn("Content Parameters", self.agent("prd-author"))
         self.assertIn("`## Content Parameters` heading is a finding", self.agent("prd-consistency-checker"))
 
     def test_use_case_author_never_invents_success_metric(self) -> None:
@@ -944,7 +942,7 @@ class RunValidationTests(unittest.TestCase):
         if retry_limit is None:
             retry_limit = 0 if complexity is None else 1 if complexity != "Complex" else 2
         manifest = {
-            "schema_version": "1.1",
+            "schema_version": "1.2",
             "run_id": "prd-test-run",
             "phase": phase,
             "phase_number": int(directory.split("-")[0]),
@@ -971,6 +969,11 @@ class RunValidationTests(unittest.TestCase):
             manifest["design_source"] = "NONE" if status == "SKIPPED" else "FIGMA"
         if directory == "07-summary":
             manifest["design_drift"] = "NOT_APPLICABLE"
+        if phase == "QA":
+            manifest.update(qa_scope="FULL", recheck_scope="FULL")
+        if phase == "REPAIR" and status == "SUCCESS":
+            manifest["artifacts"].append({"path": "changes.diff", "type": "diff"})
+            (phase_dir / "changes.diff").write_text("--- before.md\n+++ target\n", encoding="utf-8")
         (phase_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
         handoff = "\n".join(
             (
@@ -1318,7 +1321,7 @@ class RunValidationTests(unittest.TestCase):
             status="SUCCESS",
             error_code="CHECKLIST_FAILED",
             qa_verdict="CHECKLIST_FAILED",
-            next_agent="prd-noti-req-author",
+            next_agent="prd-planner",
         )
         self.assert_error_code("invalid_qa_repair_mapping")
 
@@ -1337,6 +1340,47 @@ class RunValidationTests(unittest.TestCase):
             )
             self.write_phase(self.run_dir, f"06-repair-attempt-{attempt}", phase="REPAIR", retry_count=attempt, complexity="Complex")
         self.assertEqual(validator.validate_run(self.run_dir), [])
+
+    def test_recheck_of_changes_needs_wording_only_findings(self) -> None:
+        self.make_repair_record_run()
+        self.update_manifest("05-qa-attempt-1", recheck_scope="CHANGES")
+        self.update_manifest("05-qa-attempt-2", qa_scope="CHANGES")
+        self.assertEqual(validator.validate_run(self.run_dir), [])
+        self.update_manifest("05-qa-attempt-2", qa_scope="FULL")
+        self.assertEqual(validator.validate_run(self.run_dir), [], "a full recheck is always allowed")
+        self.update_manifest("05-qa-attempt-1", recheck_scope="FULL")
+        self.update_manifest("05-qa-attempt-2", qa_scope="CHANGES")
+        self.assert_error_code("invalid_qa_scope")
+
+    def test_first_qa_attempt_is_always_full(self) -> None:
+        self.make_successful_run()
+        self.update_manifest("05-qa-attempt-1", qa_scope="CHANGES")
+        self.assert_error_code("invalid_qa_scope")
+
+    def test_qa_scopes_are_required(self) -> None:
+        self.make_repair_record_run()
+        self.update_manifest("05-qa-attempt-1", recheck_scope=None)
+        self.assert_error_code("invalid_recheck_scope")
+        self.update_manifest("05-qa-attempt-2", qa_scope="PARTIAL")
+        self.assert_error_code("invalid_qa_scope")
+
+    def test_correction_must_record_its_diff(self) -> None:
+        self.make_repair_record_run()
+        self.update_manifest("06-repair-attempt-1", artifacts=[{"path": "content.md", "type": "content"}])
+        self.assert_error_code("missing_changes_diff")
+
+    def test_consolidation_after_a_repair_is_rejected(self) -> None:
+        self.make_successful_run(qa_attempts=3, complexity="Complex")
+        for path in (self.run_dir / "06-repair-skipped").iterdir():
+            path.unlink()
+        (self.run_dir / "06-repair-skipped").rmdir()
+        self.update_manifest("05-qa-attempt-1", error_code="CHECKLIST_FAILED", qa_verdict="CHECKLIST_FAILED", next_agent="prd-author")
+        self.write_phase(self.run_dir, "06-repair-attempt-1", phase="REPAIR", retry_count=1, complexity="Complex")
+        self.write_phase(self.run_dir, "06-consolidation-attempt-1", phase="REPAIR", consolidation_attempts=1, complexity="Complex")
+        self.update_manifest("05-qa-attempt-3", retry_count=1)
+        errors = validator.validate_run(self.run_dir)
+        self.assertEqual([error.code for error in errors], ["invalid_phase_topology"])
+        self.assertIn("consolidation cannot follow a repair", errors[0].message)
 
     def test_qa_attempt_gap_is_rejected(self) -> None:
         self.make_successful_run(qa_attempts=2)

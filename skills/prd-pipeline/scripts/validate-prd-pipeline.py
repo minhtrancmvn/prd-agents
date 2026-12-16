@@ -34,7 +34,7 @@ ALLOWED_DOCUMENT_TYPES = {
 ALLOWED_MODES = {"CREATE", "UPDATE", "UNKNOWN"}
 ALLOWED_COMPLEXITIES = {"Simple", "Complex", "UNKNOWN"}
 
-SCHEMA_VERSION = "1.1"
+SCHEMA_VERSION = "1.2"
 CANONICAL_AGENTS = {
     "prd-pipeline",
     "prd-planner",
@@ -42,8 +42,6 @@ CANONICAL_AGENTS = {
     "prd-figma-reader",
     "prd-studio-reader",
     "prd-author",
-    "prd-noti-req-author",
-    "prd-email-req-author",
     "prd-consistency-checker",
 }
 CANONICAL_NEXT_AGENTS = CANONICAL_AGENTS | {"STOP"}
@@ -51,6 +49,9 @@ CANONICAL_NEXT_AGENTS = CANONICAL_AGENTS | {"STOP"}
 DESIGN_READERS = {"FIGMA": "prd-figma-reader", "STUDIO": "prd-studio-reader"}
 ALLOWED_DESIGN_SOURCES = {*DESIGN_READERS, "NONE"}
 ALLOWED_DESIGN_DRIFT = {"NOT_APPLICABLE", "NOT_CHECKED", "CURRENT", "REVIEW_NEEDED"}
+# CHANGES checks only what the last correction changed.
+ALLOWED_QA_SCOPES = {"FULL", "CHANGES"}
+CHANGES_DIFF = "changes.diff"
 TERMINAL_SUMMARY_STATUSES = {"SUCCESS", "BLOCKED", "FAILED"}
 
 ALLOWED_ERROR_CODES = {
@@ -429,19 +430,22 @@ def _validate_manifest(
     if phase_dir.name == SUMMARY_DIRECTORY and status == "SUCCESS" and manifest.get("design_drift") not in ALLOWED_DESIGN_DRIFT:
         errors.append(_error(path, "invalid_design_drift", f"design_drift must be one of {sorted(ALLOWED_DESIGN_DRIFT)}"))
 
+    if manifest.get("phase") == "REPAIR" and status == "SUCCESS":
+        listed = manifest.get("artifacts")
+        if not isinstance(listed, list) or not any(isinstance(item, dict) and item.get("path") == CHANGES_DIFF for item in listed):
+            errors.append(_error(path, "missing_changes_diff", f"a correction must list {CHANGES_DIFF}"))
+    if manifest.get("phase") == "QA" and manifest.get("qa_scope") not in ALLOWED_QA_SCOPES:
+        errors.append(_error(path, "invalid_qa_scope", f"qa_scope must be one of {sorted(ALLOWED_QA_SCOPES)}"))
     if manifest.get("phase") == "QA" and manifest.get("qa_verdict") == "CHECKLIST_FAILED":
-        expected_author = {
-            "Use Case": "prd-author",
-            "Notification": "prd-noti-req-author",
-            "Email Template": "prd-email-req-author",
-        }.get(manifest.get("document_type"))
+        if manifest.get("recheck_scope") not in ALLOWED_QA_SCOPES:
+            errors.append(_error(path, "invalid_recheck_scope", f"recheck_scope must be one of {sorted(ALLOWED_QA_SCOPES)}"))
         if not (
             status == "SUCCESS"
             and manifest.get("error_code") == "CHECKLIST_FAILED"
             and manifest.get("terminal") is False
-            and manifest.get("next_agent") == expected_author
+            and manifest.get("next_agent") == "prd-author"
         ):
-            errors.append(_error(path, "invalid_qa_repair_mapping", "CHECKLIST_FAILED QA must map to its document-type author"))
+            errors.append(_error(path, "invalid_qa_repair_mapping", "CHECKLIST_FAILED QA must map to prd-author"))
     if manifest.get("terminal") is True:
         if status == "SUCCESS" and manifest.get("qa_verdict") != "CHECKLIST_PASSED":
             errors.append(_error(path, "terminal_success_without_checklist", "terminal success requires CHECKLIST_PASSED"))
@@ -594,6 +598,26 @@ def _validate_base_phase_topology(
     return False
 
 
+def _validate_qa_scopes(
+    run_dir: Path,
+    qa_numbers: list[int],
+    manifests: dict[str, dict[str, Any]],
+    errors: list[ValidationError],
+) -> None:
+    """Allow a CHANGES recheck only when the attempt before it found nothing about requirements."""
+    for number in qa_numbers:
+        name = f"05-qa-attempt-{number}"
+        if manifests[name].get("qa_scope") != "CHANGES":
+            continue
+        path = run_dir / name / "manifest.json"
+        previous = manifests.get(f"05-qa-attempt-{number - 1}")
+        if previous is None:
+            errors.append(_error(path, "invalid_qa_scope", "the first QA attempt must have qa_scope FULL"))
+            continue
+        if previous.get("qa_verdict") == "CHECKLIST_FAILED" and previous.get("recheck_scope") != "CHANGES":
+            errors.append(_error(path, "invalid_qa_scope", "qa_scope must be FULL after findings about requirements"))
+
+
 def _validate_qa_repair_sequence(
     run_dir: Path,
     manifests: dict[str, dict[str, Any]],
@@ -628,8 +652,11 @@ def _validate_qa_repair_sequence(
         return
     if any(f"05-qa-attempt-{number}" not in manifests for number in qa_numbers):
         return
+    _validate_qa_scopes(run_dir, qa_numbers, manifests, errors)
     has_skipped = REPAIR_SKIPPED_DIRECTORY in names
     has_consolidation = CONSOLIDATION_DIRECTORY in names
+    if has_consolidation and repair_numbers:
+        errors.append(_error(run_dir, "invalid_phase_topology", "consolidation cannot follow a repair: the repair applies the recommendations"))
     other_phase6 = [
         name for name in names if name.startswith("06-") and name not in {
             REPAIR_SKIPPED_DIRECTORY,
