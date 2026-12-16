@@ -49,7 +49,7 @@ PACKAGE_VALIDATOR_STUB = (
 SKILL_PATH = Path(__file__).parents[1] / "SKILL.md"
 SKILL_REQUIRED_FRONTMATTER = {
     "name: prd-pipeline",
-    "version: 1.0.0",
+    "version: 1.1.0",
     "user-invocable: true",
     "  - Agent",
     "  - Task",
@@ -58,7 +58,7 @@ SKILL_REQUIRED_PHASES = (
     "### Phase 0: LOAD",
     "### Phase 1: PLAN",
     "### Phase 2: CONTEXT AND ROLES",
-    "### Phase 3: FIGMA",
+    "### Phase 3: DESIGN",
     "### Phase 4: AUTHOR",
     "### Phase 5: QA",
     "### Phase 6: REPAIR AND RECHECK",
@@ -68,6 +68,7 @@ SKILL_REQUIRED_AGENTS = {
     "prd-planner",
     "prd-context-role-analyzer",
     "prd-figma-reader",
+    "prd-studio-reader",
     "prd-author",
     "prd-noti-req-author",
     "prd-email-req-author",
@@ -83,7 +84,7 @@ REPOSITORY_ROOT = Path(__file__).parents[3]
 README_PATH = REPOSITORY_ROOT / "README.md"
 README_REQUIRED_TERMS = {
     "skills/prd-pipeline/SKILL.md",
-    "cp -R skills/prd-pipeline ~/.claude/skills/",
+    "python3 install.py",
     "/prd-pipeline",
     "manifest.json",
     "content.md",
@@ -92,20 +93,12 @@ README_REQUIRED_TERMS = {
     "validate-prd-pipeline.py package",
     "validate-prd-pipeline.py run",
 }
-README_USER_INSTALL_COMMANDS = (
-    "mkdir -p ~/.claude/agents ~/.claude/skills",
-    "cp agents/prd-*.md ~/.claude/agents/",
-    "rm -rf ~/.claude/skills/prd-pipeline",
-    "cp -R skills/prd-pipeline ~/.claude/skills/",
-)
-README_PROJECT_INSTALL_COMMANDS = (
-    "PROJECT_ROOT=/path/to/your/project",
-    "CLONE_ROOT=/absolute/path/to/prd-agents",
-    '[ -n "$PROJECT_ROOT" ] && [ "$PROJECT_ROOT" != "/" ] || { echo "PROJECT_ROOT must be a real project directory"; exit 1; }',
-    'mkdir -p "$PROJECT_ROOT/.claude/agents" "$PROJECT_ROOT/.claude/skills"',
-    'cp "$CLONE_ROOT"/agents/prd-*.md "$PROJECT_ROOT/.claude/agents/"',
-    'rm -rf "$PROJECT_ROOT/.claude/skills/prd-pipeline"',
-    'cp -R "$CLONE_ROOT"/skills/prd-pipeline "$PROJECT_ROOT/.claude/skills/"',
+README_INSTALL_COMMANDS = (
+    "git clone https://github.com/minhtrancmvn/prd-agents.git",
+    "python3 install.py",
+    "python3 install.py --project /path/to/your/project",
+    "python3 install.py --check",
+    "python3 install.py --force",
 )
 README_VALIDATOR_COMMANDS = (
     "python3 skills/prd-pipeline/scripts/validate-prd-pipeline.py package --skill-root skills/prd-pipeline",
@@ -121,6 +114,9 @@ README_REQUIRED_STATUS_SIGNALS = {
 }
 ORCHESTRATOR_PATH = REPOSITORY_ROOT / "agents" / "prd-orchestrator.md"
 FIGMA_READER_PATH = REPOSITORY_ROOT / "agents" / "prd-figma-reader.md"
+STUDIO_READER_PATH = REPOSITORY_ROOT / "agents" / "prd-studio-reader.md"
+PLANNER_PATH = REPOSITORY_ROOT / "agents" / "prd-planner.md"
+CONTEXT_PATH = REPOSITORY_ROOT / "agents" / "prd-context-role-analyzer.md"
 CHECKER_PATH = REPOSITORY_ROOT / "agents" / "prd-consistency-checker.md"
 SHARED_STANDARDS_PATH = Path(__file__).parents[1] / "references" / "prd-shared-authoring-standards.md"
 OLD_STANDARDS_PATH = "~/.claude/prd-shared-authoring-standards.md"
@@ -146,6 +142,12 @@ if spec is None or spec.loader is None:
 validator: ModuleType = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = validator
 spec.loader.exec_module(validator)
+
+
+def setUpModule() -> None:
+    # These tests check the repository, including README.md, which is not installed.
+    if not (REPOSITORY_ROOT / "install.py").is_file():
+        raise unittest.SkipTest("run these tests in the prd-agents repository, not in an installed copy")
 
 
 class SessionVersionContractTests(unittest.TestCase):
@@ -263,7 +265,7 @@ class ReadmeContractTests(unittest.TestCase):
 
     def test_readme_documents_exact_install_commands_for_both_scopes(self) -> None:
         readme_text = README_PATH.read_text(encoding="utf-8")
-        for command in (*README_USER_INSTALL_COMMANDS, *README_PROJECT_INSTALL_COMMANDS):
+        for command in README_INSTALL_COMMANDS:
             with self.subTest(command=command):
                 self.assertIn(command, readme_text)
 
@@ -295,7 +297,7 @@ class ReadmeContractTests(unittest.TestCase):
         readme_text = README_PATH.read_text(encoding="utf-8")
         self.assertIn("Every terminal run has `07-summary`.", readme_text)
         self.assertIn("only a run whose final QA verdict is `CHECKLIST_PASSED` needs a Phase 6", readme_text)
-        self.assertIn("LOAD, PLAN, CONTEXT, FIGMA, or AUTHOR", readme_text)
+        self.assertIn("LOAD, PLAN, CONTEXT, DESIGN, or AUTHOR", readme_text)
         self.assertIn("do not create Phase 6 artifact", readme_text)
         self.assertIn("A blocking QA terminal stopped before a passing verdict also carries no Phase 6 artifact.", readme_text)
 
@@ -310,11 +312,17 @@ class ReadmeContractTests(unittest.TestCase):
         self.assertNotIn("docs/superpowers", gitignore_text)
         self.assertNotIn("!/docs/", gitignore_text)
 
-    def test_readme_project_install_commands_are_workspace_safe(self) -> None:
+    def test_readme_states_what_the_installer_leaves_alone(self) -> None:
         readme_text = README_PATH.read_text(encoding="utf-8")
-        self.assertIn("CLONE_ROOT=/absolute/path/to/prd-agents", readme_text)
-        self.assertIn('[ -n "$PROJECT_ROOT" ] && [ "$PROJECT_ROOT" != "/" ]', readme_text)
-        self.assertIn("Run these commands from the target workspace", readme_text)
+        self.assertNotIn("rm -rf", readme_text)
+        self.assertIn("Claude Code sessions (`projects/`, `sessions/`, `history.jsonl`)", readme_text)
+        self.assertIn("Do not clone this repository into `~/.claude` itself", readme_text)
+
+    def test_project_instructions_never_sit_at_the_repository_root(self) -> None:
+        # A clone in ~/.claude would let git replace the user's global CLAUDE.md.
+        gitignore_lines = (REPOSITORY_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+        self.assertNotIn("!/CLAUDE.md", gitignore_lines)
+        self.assertIn("!/.claude/CLAUDE.md", gitignore_lines)
 
     def test_readme_figma_failure_wording_distinguishes_empty_from_sparse(self) -> None:
         readme_text = README_PATH.read_text(encoding="utf-8")
@@ -367,7 +375,7 @@ class PackageValidationTests(unittest.TestCase):
         (root / "scripts").mkdir()
         (root / "tests").mkdir()
         phases = "\n".join(f"### Phase {number}: {name}" for number, name in enumerate(
-            ("LOAD", "PLAN", "CONTEXT AND ROLES", "FIGMA", "AUTHOR", "QA", "REPAIR AND RECHECK", "REPORT")
+            ("LOAD", "PLAN", "CONTEXT AND ROLES", "DESIGN", "AUTHOR", "QA", "REPAIR AND RECHECK", "REPORT")
         ))
         (root / "SKILL.md").write_text(
             "---\n"
@@ -453,6 +461,90 @@ class PackageValidationTests(unittest.TestCase):
             {term for term in SKILL_REQUIRED_REFERENCES if term not in skill_text},
             set(),
         )
+
+
+def declared_tools(path: Path) -> set[str]:
+    line = next(line for line in path.read_text(encoding="utf-8").splitlines() if line.startswith("tools:"))
+    return {tool.strip() for tool in line.removeprefix("tools:").split(",")}
+
+
+class DesignSourceContractTests(unittest.TestCase):
+    def test_studio_reader_tool_allowlist_is_exact(self) -> None:
+        # Adding update_spec, set_spec_source, check, Write, Edit, or Bash must fail.
+        self.assertEqual(
+            declared_tools(STUDIO_READER_PATH),
+            {"Read", "Glob", "Grep"}
+            | {
+                f"mcp__design-studio__{name}"
+                for name in (
+                    "read_design_link",
+                    "get_section",
+                    "list_frames",
+                    "list_flows",
+                    "get_frame_spec",
+                    "screenshot_frame",
+                )
+            },
+        )
+
+    def test_docnexus_tools_stay_read_only(self) -> None:
+        self.assertEqual(
+            declared_tools(CONTEXT_PATH),
+            {"Read", "Glob", "Grep"}
+            | {f"mcp__docnexus__{name}" for name in ("prd_index_status", "prd_query", "prd_context", "prd_impact")},
+        )
+        self.assertEqual(
+            declared_tools(CHECKER_PATH),
+            {"Read", "Glob", "Grep"} | {f"mcp__docnexus__{name}" for name in ("prd_index_status", "prd_analyze")},
+        )
+
+    def test_docnexus_is_optional(self) -> None:
+        self.assertIn("This never blocks the run", CONTEXT_PATH.read_text(encoding="utf-8"))
+        self.assertIn("report `DocNexus: NOT_USED` as an informational note", CHECKER_PATH.read_text(encoding="utf-8"))
+
+    def test_studio_reader_handles_links_the_mcp_server_does_not_resolve(self) -> None:
+        text = STUDIO_READER_PATH.read_text(encoding="utf-8")
+        for term in ("#play/", "#prototype/", "/concept/", "An overview is never an analysis", "DESIGN_READ_FAILURE"):
+            with self.subTest(term=term):
+                self.assertIn(term, text)
+
+    def test_planner_allows_one_design_source(self) -> None:
+        text = PLANNER_PATH.read_text(encoding="utf-8")
+        self.assertIn("DESIGN_SOURCE_CONFLICT", text)
+        self.assertIn("never both", text)
+        question = "Which design source should this run use: Figma or the design studio?"
+        for path in (PLANNER_PATH, CONTRACT_PATH):
+            with self.subTest(path=path.name):
+                self.assertIn(question, path.read_text(encoding="utf-8"))
+
+    def test_prd_without_design_is_a_normal_path(self) -> None:
+        self.assertIn("This is normal: a PRD is often written before its design", PLANNER_PATH.read_text(encoding="utf-8"))
+        self.assertIn("This is the normal path when the PRD comes before its design", SKILL_PATH.read_text(encoding="utf-8"))
+        self.assertIn("Their absence is never a finding", CHECKER_PATH.read_text(encoding="utf-8"))
+
+    def test_design_uses_are_defined_once_and_used_everywhere(self) -> None:
+        standards = SHARED_STANDARDS_PATH.read_text(encoding="utf-8")
+        for use in ("SOURCE", "COMPARE", "SYNC"):
+            self.assertIn(f"| `{use}` |", standards)
+        for name in AUTHOR_AGENTS:
+            with self.subTest(agent=name):
+                text = (REPOSITORY_ROOT / "agents" / f"{name}.md").read_text(encoding="utf-8")
+                self.assertIn("Follow shared standards `Design Evidence`", text)
+
+    def test_sync_cannot_undo_newer_requirements(self) -> None:
+        self.assertIn("when the spec is `stale`", STUDIO_READER_PATH.read_text(encoding="utf-8"))
+        self.assertIn("require action `ask` on every row whose spec is `stale`", SKILL_PATH.read_text(encoding="utf-8"))
+        self.assertIn("Never delete a requirement because the design does not show it", SHARED_STANDARDS_PATH.read_text(encoding="utf-8"))
+
+    def test_drift_is_reported_and_never_blocks(self) -> None:
+        text = SKILL_PATH.read_text(encoding="utf-8")
+        self.assertIn("design-studio drift --prd <absolute-target-path> --json", text)
+        self.assertIn("Drift never fails or blocks a run", text)
+        self.assertIn("Write to `design/`. Report stale screen specs", text)
+
+    def test_prd_links_never_point_to_localhost(self) -> None:
+        self.assertIn("Never write a `localhost` link", SHARED_STANDARDS_PATH.read_text(encoding="utf-8"))
+        self.assertIn("`localhost` and other local addresses are a finding", CHECKER_PATH.read_text(encoding="utf-8"))
 
 
 class SpecialistAgentContractTests(unittest.TestCase):
@@ -852,7 +944,7 @@ class RunValidationTests(unittest.TestCase):
         if retry_limit is None:
             retry_limit = 0 if complexity is None else 1 if complexity != "Complex" else 2
         manifest = {
-            "schema_version": "1.0",
+            "schema_version": "1.1",
             "run_id": "prd-test-run",
             "phase": phase,
             "phase_number": int(directory.split("-")[0]),
@@ -875,6 +967,10 @@ class RunValidationTests(unittest.TestCase):
             "terminal": directory.startswith("07-"),
             "artifacts": [{"path": "content.md", "type": "content"}],
         }
+        if directory == "03-design":
+            manifest["design_source"] = "NONE" if status == "SKIPPED" else "FIGMA"
+        if directory == "07-summary":
+            manifest["design_drift"] = "NOT_APPLICABLE"
         (phase_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
         handoff = "\n".join(
             (
@@ -893,8 +989,8 @@ class RunValidationTests(unittest.TestCase):
             )
         )
         body = (
-            "No Figma links supplied."
-            if directory == "03-figma" and status == "SKIPPED"
+            "No design links supplied."
+            if directory == "03-design" and status == "SKIPPED"
             else "No repair required after QA pass."
             if directory == "06-repair-skipped" and status == "SKIPPED"
             else "Worker output."
@@ -913,7 +1009,7 @@ class RunValidationTests(unittest.TestCase):
         self.write_phase(self.run_dir, "00-load", phase="LOAD", document_type=document_type, mode=mode, complexity="UNKNOWN", retry_limit=0)
         self.write_phase(self.run_dir, "01-plan", phase="PLAN", document_type=document_type, mode=mode, complexity=resolved_complexity)
         self.write_phase(self.run_dir, "02-context", phase="CONTEXT", document_type=document_type, mode=mode, complexity=resolved_complexity)
-        self.write_phase(self.run_dir, "03-figma", phase="FIGMA", status="SKIPPED", document_type=document_type, mode=mode, complexity=resolved_complexity)
+        self.write_phase(self.run_dir, "03-design", phase="DESIGN", status="SKIPPED", document_type=document_type, mode=mode, complexity=resolved_complexity)
         self.write_phase(self.run_dir, "04-author", phase="AUTHOR", document_type=document_type, mode=mode, complexity=resolved_complexity)
         for attempt in range(1, qa_attempts + 1):
             self.write_phase(
@@ -959,7 +1055,7 @@ class RunValidationTests(unittest.TestCase):
             ("00-load", "LOAD", "UNKNOWN"),
             ("01-plan", "PLAN", "Simple"),
             ("02-context", "CONTEXT", "Simple"),
-            ("03-figma", "FIGMA", "Simple"),
+            ("03-design", "DESIGN", "Simple"),
             ("04-author", "AUTHOR", "Simple"),
         )
         for directory, phase_name, complexity in phases:
@@ -1032,7 +1128,7 @@ class RunValidationTests(unittest.TestCase):
             ("01-plan", "PLAN", "PRD_ROOT_AMBIGUOUS", "BLOCKED"),
             ("02-context", "CONTEXT", "ROLES_FILE_NOT_FOUND", "BLOCKED"),
             ("02-context", "CONTEXT", "ROLES_FILE_AMBIGUOUS", "BLOCKED"),
-            ("03-figma", "FIGMA", "FIGMA_READ_FAILURE", "FAILED"),
+            ("03-design", "DESIGN", "DESIGN_READ_FAILURE", "FAILED"),
             ("04-author", "AUTHOR", "AUTHOR_WRITE_FAILURE", "FAILED"),
         )
         for index, (directory, phase, error_code, status) in enumerate(cases):
@@ -1046,7 +1142,7 @@ class RunValidationTests(unittest.TestCase):
         self.assertEqual(validator.validate_run(self.run_dir), [])
 
     def test_early_terminal_failure_rejects_missing_prefix_phase(self) -> None:
-        self.make_early_terminal_run("03-figma", phase="FIGMA", error_code="FIGMA_READ_FAILURE")
+        self.make_early_terminal_run("03-design", phase="DESIGN", error_code="DESIGN_READ_FAILURE")
         for path in (self.run_dir / "02-context").iterdir():
             path.unlink()
         (self.run_dir / "02-context").rmdir()
@@ -1054,7 +1150,7 @@ class RunValidationTests(unittest.TestCase):
 
     def test_early_terminal_failure_rejects_later_phase(self) -> None:
         self.make_early_terminal_run("01-plan", phase="PLAN", error_code="PLAN_INCOMPLETE", status="BLOCKED")
-        self.write_phase(self.run_dir, "03-figma", phase="FIGMA", status="SKIPPED", complexity="Simple")
+        self.write_phase(self.run_dir, "03-design", phase="DESIGN", status="SKIPPED", complexity="Simple")
         self.assert_error_code("invalid_phase_topology")
 
     def test_early_terminal_failure_rejects_summary_with_wrong_error_phase(self) -> None:
@@ -1082,17 +1178,17 @@ class RunValidationTests(unittest.TestCase):
         self.assert_error_code("invalid_phase_topology")
 
     def test_early_terminal_failure_rejects_non_successful_preceding_base_phase(self) -> None:
-        self.make_early_terminal_run("03-figma", phase="FIGMA", error_code="FIGMA_READ_FAILURE")
+        self.make_early_terminal_run("03-design", phase="DESIGN", error_code="DESIGN_READ_FAILURE")
         self.update_manifest("01-plan", status="BLOCKED", error_code="PLAN_INCOMPLETE")
         self.assert_error_code("invalid_terminal_topology")
 
     def test_early_terminal_failure_rejects_terminal_preceding_base_phase(self) -> None:
-        self.make_early_terminal_run("03-figma", phase="FIGMA", error_code="FIGMA_READ_FAILURE")
+        self.make_early_terminal_run("03-design", phase="DESIGN", error_code="DESIGN_READ_FAILURE")
         self.update_manifest("01-plan", terminal=True)
         self.assert_error_code("invalid_terminal_topology")
 
     def test_early_terminal_failure_rejects_error_on_preceding_base_phase(self) -> None:
-        self.make_early_terminal_run("03-figma", phase="FIGMA", error_code="FIGMA_READ_FAILURE")
+        self.make_early_terminal_run("03-design", phase="DESIGN", error_code="DESIGN_READ_FAILURE")
         self.update_manifest("01-plan", error_code="PLAN_INCOMPLETE")
         self.assert_error_code("invalid_terminal_topology")
 
@@ -1110,8 +1206,8 @@ class RunValidationTests(unittest.TestCase):
         cases = (
             ("00-load", "LOAD", "PLAN_INCOMPLETE", "FAILED"),
             ("01-plan", "PLAN", "INPUT_INVALID", "BLOCKED"),
-            ("02-context", "CONTEXT", "FIGMA_READ_FAILURE", "BLOCKED"),
-            ("03-figma", "FIGMA", "AUTHOR_WRITE_FAILURE", "FAILED"),
+            ("02-context", "CONTEXT", "DESIGN_READ_FAILURE", "BLOCKED"),
+            ("03-design", "DESIGN", "AUTHOR_WRITE_FAILURE", "FAILED"),
             ("04-author", "AUTHOR", "RISK_ITEMS_FOUND", "FAILED"),
         )
         for directory, phase, error_code, status in cases:
@@ -1125,7 +1221,7 @@ class RunValidationTests(unittest.TestCase):
             ("00-load", "LOAD", "INPUT_INVALID", "FAILED"),
             ("01-plan", "PLAN", "PLAN_INCOMPLETE", "FAILED"),
             ("02-context", "CONTEXT", "RISK_ITEMS_FOUND", "FAILED"),
-            ("03-figma", "FIGMA", "FIGMA_READ_FAILURE", "BLOCKED"),
+            ("03-design", "DESIGN", "DESIGN_READ_FAILURE", "BLOCKED"),
             ("04-author", "AUTHOR", "AUTHOR_INPUT_INVALID", "BLOCKED"),
         )
         for directory, phase, error_code, status in cases:
@@ -1167,7 +1263,7 @@ class RunValidationTests(unittest.TestCase):
     def test_skipped_figma_with_both_artifacts_passes(self) -> None:
         self.make_successful_run()
         self.assertEqual(validator.validate_run(self.run_dir), [])
-        self.assertTrue((self.run_dir / "03-figma" / "content.md").read_text(encoding="utf-8"))
+        self.assertTrue((self.run_dir / "03-design" / "content.md").read_text(encoding="utf-8"))
 
     def test_qa_failure_then_successful_repair_passes(self) -> None:
         self.make_successful_run(qa_attempts=2)
@@ -1296,7 +1392,7 @@ class RunValidationTests(unittest.TestCase):
             "00-load": ("LOAD", 0),
             "01-plan": ("PLAN", 1),
             "02-context": ("CONTEXT", 2),
-            "03-figma": ("FIGMA", 3),
+            "03-design": ("DESIGN", 3),
             "04-author": ("AUTHOR", 4),
             "05-qa-attempt-1": ("QA", 5),
             "06-repair-skipped": ("REPAIR", 6),
@@ -1396,7 +1492,7 @@ class RunValidationTests(unittest.TestCase):
 
     def test_no_figma_early_terminal_run_validates(self) -> None:
         self.make_early_terminal_run("04-author", phase="AUTHOR", error_code="AUTHOR_INPUT_INVALID", status="FAILED")
-        self.update_manifest("03-figma", status="SKIPPED")
+        self.update_manifest("03-design", status="SKIPPED", design_source="NONE")
         self.assertEqual(validator.validate_run(self.run_dir), [])
 
     def test_blocking_qa_terminal_without_phase_six_validates(self) -> None:
@@ -1494,7 +1590,7 @@ class RunValidationTests(unittest.TestCase):
 
     def test_qa_path_accepts_warned_figma_phase(self) -> None:
         self.make_successful_run()
-        self.update_manifest("03-figma", status="SUCCESS_WITH_WARNINGS")
+        self.update_manifest("03-design", status="SUCCESS_WITH_WARNINGS", design_source="FIGMA")
         self.assertEqual(validator.validate_run(self.run_dir), [])
 
     def test_success_summary_requires_terminal_stop_and_no_error(self) -> None:
@@ -1600,16 +1696,54 @@ class RunValidationTests(unittest.TestCase):
         self.update_manifest("04-author", run_id="other-run")
         self.assert_error_code("cross_phase_mismatch")
 
+    def test_design_phase_accepts_each_single_source(self) -> None:
+        for source, agent in (("FIGMA", "prd-figma-reader"), ("STUDIO", "prd-studio-reader")):
+            with self.subTest(source=source):
+                self.make_successful_run()
+                self.update_manifest("03-design", status="SUCCESS", design_source=source, agent=agent)
+                self.assertEqual(validator.validate_run(self.run_dir), [])
+
+    def test_design_source_is_required_and_known(self) -> None:
+        for value in (None, "BOTH", "FIGMA;STUDIO"):
+            with self.subTest(value=value):
+                self.make_successful_run()
+                self.update_manifest("03-design", status="SUCCESS", design_source=value)
+                self.assert_error_code("invalid_design_source")
+
+    def test_design_source_must_match_status_and_reader(self) -> None:
+        for changes in (
+            {"status": "SKIPPED", "design_source": "STUDIO"},
+            {"status": "SUCCESS", "design_source": "NONE"},
+            {"status": "SUCCESS", "design_source": "STUDIO", "agent": "prd-figma-reader"},
+            {"status": "SUCCESS", "design_source": "FIGMA", "agent": "prd-studio-reader"},
+        ):
+            with self.subTest(changes=changes):
+                self.make_successful_run()
+                self.update_manifest("03-design", **changes)
+                self.assert_error_code("design_source_mismatch")
+
+    def test_successful_summary_records_design_drift(self) -> None:
+        for value in ("NOT_APPLICABLE", "NOT_CHECKED", "CURRENT", "REVIEW_NEEDED"):
+            with self.subTest(value=value):
+                self.make_successful_run(mode="UPDATE")
+                self.update_manifest("07-summary", design_drift=value)
+                self.assertEqual(validator.validate_run(self.run_dir), [])
+        for value in (None, "STALE?"):
+            with self.subTest(value=value):
+                self.make_successful_run(mode="UPDATE")
+                self.update_manifest("07-summary", design_drift=value)
+                self.assert_error_code("invalid_design_drift")
+
     def test_skipped_figma_without_content_is_rejected(self) -> None:
         self.make_successful_run()
-        (self.run_dir / "03-figma" / "content.md").unlink()
+        (self.run_dir / "03-design" / "content.md").unlink()
         self.assert_error_code("missing_content")
 
     def test_skipped_figma_requires_nonempty_reason(self) -> None:
         self.make_successful_run()
-        content = (self.run_dir / "03-figma" / "content.md").read_text(encoding="utf-8")
-        self.update_content("03-figma", content.split("\n\n", 1)[0] + "\n\n")
-        self.assert_error_code("missing_skipped_figma_reason")
+        content = (self.run_dir / "03-design" / "content.md").read_text(encoding="utf-8")
+        self.update_content("03-design", content.split("\n\n", 1)[0] + "\n\n")
+        self.assert_error_code("missing_skipped_design_reason")
 
     def test_missing_base_phase_is_rejected(self) -> None:
         self.make_successful_run()
@@ -1673,7 +1807,7 @@ class RunValidationTests(unittest.TestCase):
         phase_directories = (
             "01-plan",
             "02-context",
-            "03-figma",
+            "03-design",
             "04-author",
             "05-qa-attempt-1",
             "06-repair-skipped",

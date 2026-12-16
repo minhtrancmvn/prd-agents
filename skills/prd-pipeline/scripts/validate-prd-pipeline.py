@@ -34,18 +34,23 @@ ALLOWED_DOCUMENT_TYPES = {
 ALLOWED_MODES = {"CREATE", "UPDATE", "UNKNOWN"}
 ALLOWED_COMPLEXITIES = {"Simple", "Complex", "UNKNOWN"}
 
-SCHEMA_VERSION = "1.0"
+SCHEMA_VERSION = "1.1"
 CANONICAL_AGENTS = {
     "prd-pipeline",
     "prd-planner",
     "prd-context-role-analyzer",
     "prd-figma-reader",
+    "prd-studio-reader",
     "prd-author",
     "prd-noti-req-author",
     "prd-email-req-author",
     "prd-consistency-checker",
 }
 CANONICAL_NEXT_AGENTS = CANONICAL_AGENTS | {"STOP"}
+# One design source per run. NONE means the phase was skipped.
+DESIGN_READERS = {"FIGMA": "prd-figma-reader", "STUDIO": "prd-studio-reader"}
+ALLOWED_DESIGN_SOURCES = {*DESIGN_READERS, "NONE"}
+ALLOWED_DESIGN_DRIFT = {"NOT_APPLICABLE", "NOT_CHECKED", "CURRENT", "REVIEW_NEEDED"}
 TERMINAL_SUMMARY_STATUSES = {"SUCCESS", "BLOCKED", "FAILED"}
 
 ALLOWED_ERROR_CODES = {
@@ -57,7 +62,7 @@ ALLOWED_ERROR_CODES = {
     "ROLES_FILE_NOT_FOUND",
     "ROLES_FILE_AMBIGUOUS",
     "RISK_ITEMS_FOUND",
-    "FIGMA_READ_FAILURE",
+    "DESIGN_READ_FAILURE",
     "AUTHOR_INPUT_INVALID",
     "AUTHOR_WRITE_FAILURE",
     "CHECKLIST_FAILED",
@@ -118,7 +123,7 @@ BASE_PHASES = (
     ("00-load", "LOAD"),
     ("01-plan", "PLAN"),
     ("02-context", "CONTEXT"),
-    ("03-figma", "FIGMA"),
+    ("03-design", "DESIGN"),
     ("04-author", "AUTHOR"),
 )
 SUMMARY_DIRECTORY = "07-summary"
@@ -126,7 +131,7 @@ CANONICAL_PHASE_DIRECTORIES = {
     "00-load": ("LOAD", 0),
     "01-plan": ("PLAN", 1),
     "02-context": ("CONTEXT", 2),
-    "03-figma": ("FIGMA", 3),
+    "03-design": ("DESIGN", 3),
     "04-author": ("AUTHOR", 4),
     "06-repair-skipped": ("REPAIR", 6),
     "06-consolidation-attempt-1": ("REPAIR", 6),
@@ -136,11 +141,11 @@ EARLY_TERMINAL_RULES = {
     "LOAD": ("BLOCKED", {"INPUT_INVALID", "WORKSPACE_NOT_FOUND"}),
     "PLAN": ("BLOCKED", {"PLAN_INCOMPLETE", "PRD_ROOT_AMBIGUOUS"}),
     "CONTEXT": ("BLOCKED", {"ROLES_FILE_NOT_FOUND", "ROLES_FILE_AMBIGUOUS", "RISK_ITEMS_FOUND"}),
-    "FIGMA": ("FAILED", {"FIGMA_READ_FAILURE"}),
+    "DESIGN": ("FAILED", {"DESIGN_READ_FAILURE"}),
     "AUTHOR": ("FAILED", {"AUTHOR_INPUT_INVALID", "AUTHOR_WRITE_FAILURE", "DOCUMENT_NOT_FOUND"}),
 }
 
-CROSS_PHASE_SCOPES = {"PLAN", "CONTEXT", "FIGMA", "AUTHOR", "QA", "REPAIR", "REPORT"}
+CROSS_PHASE_SCOPES = {"PLAN", "CONTEXT", "DESIGN", "AUTHOR", "QA", "REPAIR", "REPORT"}
 CROSS_PHASE_FIELDS = ("target_path", "document_type", "mode")
 
 QA_DIRECTORY_PATTERN = re.compile(r"05-qa-attempt-([1-9]\d*)")
@@ -152,7 +157,7 @@ BASE_PHASE_READY_STATUSES = {
     "00-load": frozenset({"SUCCESS"}),
     "01-plan": frozenset({"SUCCESS"}),
     "02-context": frozenset({"SUCCESS"}),
-    "03-figma": frozenset({"SUCCESS", "SUCCESS_WITH_WARNINGS", "SKIPPED"}),
+    "03-design": frozenset({"SUCCESS", "SUCCESS_WITH_WARNINGS", "SKIPPED"}),
     "04-author": frozenset({"SUCCESS"}),
 }
 
@@ -228,7 +233,7 @@ def validate_package(skill_root: Path) -> list[ValidationError]:
             "### Phase 0: LOAD",
             "### Phase 1: PLAN",
             "### Phase 2: CONTEXT AND ROLES",
-            "### Phase 3: FIGMA",
+            "### Phase 3: DESIGN",
             "### Phase 4: AUTHOR",
             "### Phase 5: QA",
             "### Phase 6: REPAIR AND RECHECK",
@@ -411,6 +416,18 @@ def _validate_manifest(
             errors.append(_error(path, "invalid_retry_limit", "LOAD must record retry_limit 0 before planning"))
     if _is_nonnegative_int(retry_count) and _is_nonnegative_int(retry_limit) and retry_count > retry_limit:
         errors.append(_error(path, "retry_count_exceeded", "retry_count must not exceed retry_limit"))
+
+    if phase_dir.name == "03-design":
+        source = manifest.get("design_source")
+        agent = manifest.get("agent")
+        if source not in ALLOWED_DESIGN_SOURCES:
+            errors.append(_error(path, "invalid_design_source", f"design_source must be one of {sorted(ALLOWED_DESIGN_SOURCES)}"))
+        elif (source == "NONE") != (status == "SKIPPED"):
+            errors.append(_error(path, "design_source_mismatch", "design_source NONE and status SKIPPED must occur together"))
+        elif agent in DESIGN_READERS.values() and agent != DESIGN_READERS.get(source):
+            errors.append(_error(path, "design_source_mismatch", f"{agent} cannot read design_source {source}"))
+    if phase_dir.name == SUMMARY_DIRECTORY and status == "SUCCESS" and manifest.get("design_drift") not in ALLOWED_DESIGN_DRIFT:
+        errors.append(_error(path, "invalid_design_drift", f"design_drift must be one of {sorted(ALLOWED_DESIGN_DRIFT)}"))
 
     if manifest.get("phase") == "QA" and manifest.get("qa_verdict") == "CHECKLIST_FAILED":
         expected_author = {
@@ -815,8 +832,8 @@ def validate_run(run_dir: Path, repository_root: Path | None = None) -> list[Val
         body = _validate_handoff(content_path, manifest, errors)
         if content_path.is_file() and not body and _requires_content_body(phase_dir.name):
             errors.append(_error(content_path, "missing_content_body", "phase content requires a non-empty body beyond the handoff envelope"))
-        if phase_dir.name == "03-figma" and manifest.get("status") == "SKIPPED" and not body:
-            errors.append(_error(content_path, "missing_skipped_figma_reason", "skipped Figma content requires a non-empty reason"))
+        if phase_dir.name == "03-design" and manifest.get("status") == "SKIPPED" and not body:
+            errors.append(_error(content_path, "missing_skipped_design_reason", "skipped design content requires a non-empty reason"))
         if phase_dir.name == "06-repair-skipped" and manifest.get("status") == "SKIPPED" and not body:
             errors.append(_error(content_path, "missing_skipped_repair_reason", "skipped repair content requires a non-empty reason"))
     _validate_phase_directories(resolved_run_dir, phase_dirs, manifests, errors)

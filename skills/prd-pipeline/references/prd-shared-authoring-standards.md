@@ -117,9 +117,9 @@ Before the first write, the author needs a resolved **Session Version Decision**
 
 ### Verbatim Copy
 
-Text shown to users (UI labels, notification text, email text) is copied exactly from Figma or the request. When it appears inside a sentence, wrap it in double quotes.
+Text shown to users (UI labels, notification text, email text) is copied exactly from the design or the request. When it appears inside a sentence, wrap it in double quotes.
 
-Verbatim copy stays word for word even when it contains "may", "might", "should", or "could". Flag each such phrase as an Open Questions item: `Figma copy "<text>" uses "<word>"; confirm the wording. — Affects: <section>`. The checker does not count quoted verbatim copy as a language finding.
+Verbatim copy stays word for word even when it contains "may", "might", "should", or "could". Flag each such phrase as an Open Questions item: `Design copy "<text>" uses "<word>"; confirm the wording. — Affects: <section>`. The checker does not count quoted verbatim copy as a language finding.
 
 ---
 
@@ -170,11 +170,12 @@ This section records what the source material does not answer, so readers can te
 
 Add an item when:
 
-- A fact a section or rule needs is missing from the request, Plan Document, Context Report, and Figma analysis (e.g., an unlabelled field, an unknown limit, an unclear permission, missing error text).
+- A fact a section or rule needs is missing from the request, Plan Document, Context Report, and design analysis (e.g., an unlabelled field, an unknown limit, an unclear permission, missing error text).
 - Verbatim copy uses "may", "might", "should", or "could" (see Verbatim Copy).
 - The caller approved an unresolved role (see Role Names).
 - The document conflicts with an existing PRD.
 - A Use Case source supplies no success metric.
+- The design and the PRD differ, and the run may not decide which is right (see Design Evidence).
 
 Rules:
 
@@ -193,6 +194,28 @@ Business Rules are the acceptance criteria. Do not add a separate acceptance-cri
 - **Behaviour triggered by a user action or system event** — Given/When/Then in one item. Example: **Given** the job status is Assigned, **when** the user taps "Cancel Job", **then** the system sets the job status to Cancelled.
 
 Notification and Email Template documents state each trigger condition in Given/When/Then form wherever the trigger appears.
+
+---
+
+## Design Evidence
+
+A PRD has one design source, Figma or the design studio, never both. The design is optional. A PRD is often written first and its design made from it later. A concept or mockup can also come first, and the PRD is then written from it.
+
+The **Design Use** of a run decides what the design may change:
+
+| Use | When | What the author does |
+|---|---|---|
+| `SOURCE` | Any Figma design, or a design studio concept or screens used to write a new PRD | Take elements, labels, states, and flow from the analysis. |
+| `COMPARE` | Design studio links given with an update | Make only the requested change. Do not change a requirement to match the design. |
+| `SYNC` | The user asks to bring the PRD in line with the design studio | Apply each `Differences from PRD` row whose action is `apply`. |
+
+Design studio screens are written from the PRD, so on an update they cannot confirm it. They only show where the two differ.
+
+- Record every row whose action is `ask` in Open Questions, one item per screen: `The design of "<screen>" differs from this PRD: <differences>. Which is right? — Affects: <section>`.
+- Never delete a requirement because the design does not show it.
+- A `Concept, draft` design is not agreed yet. Write its content, and add one Open Questions item: `The concept "<name>" is a draft. Is its flow confirmed? — Affects: <sections>`.
+- Sample names, amounts, and dates in a design are not requirements.
+- In a `SYNC`, list every applied change with its frame link on the `Design changes` line of the `AUTHOR_COMPLETE` block, not in the document.
 
 ---
 
@@ -237,7 +260,7 @@ An existing Notification document that uses the old `## Content Parameters` head
 
 ## Flows Section
 
-Header: `## Flows`. If no flow URLs were provided, omit entirely. Use a `###` heading per flow with the link directly under it — no bullets. Never use placeholder URLs.
+Header: `## Flows`. If no flow URLs were provided, omit entirely. See Design Links. Use a `###` heading per flow with the link directly under it — no bullets. Never use placeholder URLs.
 
 ```markdown
 ## Flows
@@ -250,7 +273,7 @@ https://www.figma.com/proto/example-link
 
 ## Designs Section
 
-Header: `## Designs`. If no design URLs were provided, omit entirely. Use a `###` heading per asset with the link directly under it — no bullets. Always include the actual URL provided.
+Header: `## Designs`. If no design URLs were provided, omit entirely. See Design Links. Use a `###` heading per asset with the link directly under it — no bullets. Always include the actual URL provided.
 
 ```markdown
 ## Designs
@@ -258,6 +281,22 @@ Header: `## Designs`. If no design URLs were provided, omit entirely. Use a `###
 ### [Asset Name]
 https://www.figma.com/design/example-link
 ```
+
+---
+
+## Design Links
+
+Applies to Flows and Designs.
+
+| Source | Flows | Designs |
+|---|---|---|
+| Figma | `https://www.figma.com/proto/…` | `https://www.figma.com/design/…` |
+| Design studio | `https://<site>/#play/<entry>` or `https://<site>/#prototype/<flow>` | `https://<site>/s/<file>/<page>/<section>`, `https://<site>/f/<file>/<frame>`, or `https://<site>/concept/<id>` |
+
+- Design studio links use the deployed site. Never write a `localhost` link: only its author can open it. If no deployed address is known, omit the link and report it.
+- Prefer one section link per screen over a link per state.
+- A concept link stays until the screens made from it exist. The next update replaces it with their links.
+- One introductory paragraph is allowed directly under the `##` heading, only to say how to open the links (e.g., "The links open the design studio, which asks for a password."). Never write the password.
 
 ---
 
@@ -270,7 +309,8 @@ AUTHOR_COMPLETE
 Document: <absolute path>
 Document Type: Use Case | Notification | Email Template
 Workspace root: <absolute path>
-Figma URLs: <comma-separated URLs or NONE>
+Design links: <comma-separated URLs or NONE>
+Design changes: <applied change — frame link; … | NONE>
 Working version: <version> (<CREATE_INITIAL | ADD_NEW | EDIT_LATEST>)
 History check: <matches baseline_history | mismatch details>
 Open Questions: <count>
@@ -286,7 +326,7 @@ Document: <absolute path>
 Question: <exact question for the user>
 ```
 
-This block is how authors signal the caller to invoke `prd-consistency-checker` with the document's absolute path, Document Type, and any Figma URLs used. For a full run, `prd-pipeline` invokes `prd-consistency-checker`; standalone authors provide the same handoff to their caller. The task is not complete until the checker has run and all findings are resolved.
+This block is how authors signal the caller to invoke `prd-consistency-checker` with the document's absolute path, Document Type, and any design links used. For a full run, `prd-pipeline` invokes `prd-consistency-checker`; standalone authors provide the same handoff to their caller. The task is not complete until the checker has run and all findings are resolved.
 
 ---
 

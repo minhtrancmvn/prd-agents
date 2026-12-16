@@ -1,8 +1,8 @@
 # PRD Agents
 
-PRD Agents provides eight specialists, one canonical pipeline skill, and shared authoring standards for creating and updating use-case product requirements documents (PRDs), notification requirements, and email-template requirements. `prd-pipeline` is sole executable entry point for full end-to-end runs. `prd-orchestrator` is legacy compatibility policy only; it does not execute or coordinate a full run.
+PRD Agents provides nine specialists, one canonical pipeline skill, and shared authoring standards for creating and updating use-case product requirements documents (PRDs), notification requirements, and email-template requirements. `prd-pipeline` is sole executable entry point for full end-to-end runs. `prd-orchestrator` is legacy compatibility policy only; it does not execute or coordinate a full run.
 
-Repository tracks source definitions and validation tooling only. Generated requirements, run artifacts, Claude Code settings, credentials, histories, caches, hooks, and databases are runtime state and remain outside version control.
+Repository tracks source definitions, the installer, and validation tooling only. Generated requirements, run artifacts, Claude Code settings, credentials, histories, caches, hooks, and databases are runtime state and remain outside version control.
 
 ## Supported documents
 
@@ -18,14 +18,14 @@ Repository tracks source definitions and validation tooling only. Generated requ
 /prd-pipeline
     |
     v
-LOAD -> PLAN -> CONTEXT -> FIGMA -> AUTHOR -> QA -> REPAIR/RECHECK -> REPORT
+LOAD -> PLAN -> CONTEXT -> DESIGN -> AUTHOR -> QA -> REPAIR/RECHECK -> REPORT
            |          |        |                  |
-           |          |        +--> SKIPPED when no planned Figma links
+           |          |        +--> SKIPPED when no planned design links
            |          +--> blocks on unreadable roles or unapproved role risks
            +--> selects document type, target path, and retry budget
 ```
 
-`prd-pipeline` persists phase artifacts, dispatches specialists, applies gates, and validates completed runs. It invokes these workers in pipeline-controlled order: `prd-planner`, `prd-context-role-analyzer`, optional `prd-figma-reader`, one type-specific author, and `prd-consistency-checker`. Run a named specialist only for one prepared stage with required inputs already available. Full runs use `/prd-pipeline`; legacy `prd-orchestrator` remains policy-only.
+`prd-pipeline` persists phase artifacts, dispatches specialists, applies gates, and validates completed runs. It invokes these workers in pipeline-controlled order: `prd-planner`, `prd-context-role-analyzer`, at most one design reader (`prd-figma-reader` or `prd-studio-reader`), one type-specific author, and `prd-consistency-checker`. Run a named specialist only for one prepared stage with required inputs already available. Full runs use `/prd-pipeline`; legacy `prd-orchestrator` remains policy-only.
 
 ## Repository contents
 
@@ -34,13 +34,17 @@ LOAD -> PLAN -> CONTEXT -> FIGMA -> AUTHOR -> QA -> REPAIR/RECHECK -> REPORT
 | `skills/prd-pipeline/SKILL.md` | `prd-pipeline` | Canonical executable full-run coordinator |
 | `skills/prd-pipeline/references/prd-pipeline-contract.md` | Pipeline contract | Defines inputs, handoffs, retry rules, and terminal responses |
 | `skills/prd-pipeline/references/prd-artifact-format.md` | Artifact format | Defines phase artifact pairs and manifest schema |
-| `skills/prd-pipeline/references/prd-shared-authoring-standards.md` | Shared standards | Defines workspace discovery, headings, metadata, versioning, references, Out of Scope and Open Questions sections, business-rule forms, dynamic variables, diagrams, language, and author handoff |
+| `skills/prd-pipeline/references/prd-shared-authoring-standards.md` | Shared standards | Defines workspace discovery, headings, metadata, versioning, references, Out of Scope and Open Questions sections, business-rule forms, design evidence and links, dynamic variables, diagrams, language, and author handoff |
 | `skills/prd-pipeline/scripts/validate-prd-pipeline.py` | Validator | Validates installed package structure and completed run artifacts |
 | `skills/prd-pipeline/tests/test_validate_prd_pipeline.py` | Contract tests | Tests package, run, specialist, and README contracts |
+| `install.py` | Installer | Installs, updates, and checks the installed copy |
+| `tests/test_install.py` | Installer tests | Test the installer, and that it covers every agent and skill file |
+| `.claude/CLAUDE.md` | Project instructions | Rules for Claude Code when it changes this repository |
 | `agents/prd-orchestrator.md` | `prd-orchestrator` | Legacy compatibility policy; directs full runs to `prd-pipeline` |
 | `agents/prd-planner.md` | `prd-planner` | Produces seven-field Plan Document |
 | `agents/prd-context-role-analyzer.md` | `prd-context-role-analyzer` | Resolves exact role names and related PRD context |
 | `agents/prd-figma-reader.md` | `prd-figma-reader` | Reads functional Figma details through read-only tools |
+| `agents/prd-studio-reader.md` | `prd-studio-reader` | Reads functional design studio details (frames, flows, concepts) through read-only tools |
 | `agents/prd-author.md` | `prd-author` | Writes or updates use-case PRDs |
 | `agents/prd-noti-req-author.md` | `prd-noti-req-author` | Writes or updates notification requirements |
 | `agents/prd-email-req-author.md` | `prd-email-req-author` | Writes or updates email-template requirements |
@@ -55,47 +59,37 @@ Subagent files use Markdown with YAML frontmatter. Each definition declares expl
 - Target workspace containing exactly one discoverable `roles-permissions.md`, or explicit roles-file path in request.
 - Product context sufficient to identify scope, roles, source documents, and target requirements path.
 - Optional: configured `figma-console-mcp` MCP server and Figma access when request contains Figma URLs. The server name must match the `mcp__figma-console-mcp__` tool allowlist prefix in `agents/prd-figma-reader.md`. See [Connect Claude Code to tools via MCP](https://code.claude.com/docs/en/mcp).
-  - figma-console-mcp v2 loads tools in toolsets and lists only core tools by default. The reader's primary tools (`figma_get_file_data`, `figma_get_component`, `figma_get_component_for_development`, `figma_get_styles`, `figma_get_design_system_kit`) are in the `inspect` toolset. Set `FIGMA_TOOLSETS` to `inspect` (or a list that includes it, or `all`) in the server's `env`, then restart the client. The reader tries `figma_enable_toolsets` once when the tools are missing. If they are still missing, it fails with `FIGMA_READ_FAILURE` and reason `inspect toolset unavailable`.
+  - figma-console-mcp v2 loads tools in toolsets and lists only core tools by default. The reader's primary tools (`figma_get_file_data`, `figma_get_component`, `figma_get_component_for_development`, `figma_get_styles`, `figma_get_design_system_kit`) are in the `inspect` toolset. Set `FIGMA_TOOLSETS` to `inspect` (or a list that includes it, or `all`) in the server's `env`, then restart the client. The reader tries `figma_enable_toolsets` once when the tools are missing. If they are still missing, it fails with `DESIGN_READ_FAILURE` and reason `inspect toolset unavailable`.
   - After upgrading to v2, re-import the Figma Desktop Bridge plugin. v2 changed the plugin's `code.js`. `figma_capture_screenshot` needs the plugin, and `figma_get_variables` uses it when connected.
+- Optional: [design studio](https://www.npmjs.com/package/@kaishj91/ai-first-design-studio) when the workspace designs in code. The workspace needs `design/` and the `design-studio` MCP server (`design-studio setup-mcp`). `design-studio drift` needs a version that has the command; with an older one the pipeline reports `NOT_CHECKED` and continues.
+- Optional: `docnexus` MCP server with an index of the workspace. Without it the pipeline finds related PRDs by text search.
 
 No package manager, application runtime, or build system is required.
 
 ## Installation
 
-Clone repository, then install agents and canonical skill. Shared standards ship inside the skill at `references/prd-shared-authoring-standards.md`.
-
-### User-level installation
-
-User-level components are available across projects.
+`install.py` installs and updates the agents and the skill. It needs Python only.
 
 ```bash
 git clone https://github.com/minhtrancmvn/prd-agents.git
 cd prd-agents
-mkdir -p ~/.claude/agents ~/.claude/skills
-cp agents/prd-*.md ~/.claude/agents/
-rm -rf ~/.claude/skills/prd-pipeline
-cp -R skills/prd-pipeline ~/.claude/skills/
+python3 install.py
 ```
 
-Inspect or back up `~/.claude/skills/prd-pipeline` before running `rm -rf`. It removes only existing installed pipeline with that same name. Do not use it to remove any other skill directory.
+| Command | What it does |
+|---|---|
+| `python3 install.py` | Installs into `~/.claude`, for all projects |
+| `python3 install.py --project /path/to/your/project` | Installs into that project's `.claude`, for that project only |
+| `python3 install.py --check` | Shows what differs and changes nothing. Exit code 1 when something differs. Works with `--project` |
+| `python3 install.py --force` | Also replaces files that were edited in the installed copy |
 
-### Project-level installation
+To update, run `git pull`, then the same install command again. Files the repository no longer has are removed from the installed copy.
 
-Project-scoped agents and skill are available only in selected project. Run these commands from the target workspace and set `CLONE_ROOT` to the absolute path of your cloned repository.
+**This repository is the source, and the installed copy is output.** Edit files here, then install. The installer records what it wrote in `skills/prd-pipeline/.installed`. If an installed file was edited since, the installer lists it and stops before it changes anything. Bring the edit into this repository, or use `--force` to drop it. A copy made by hand with an earlier version has no record, so its first update can need `--force` too.
 
-```bash
-PROJECT_ROOT=/path/to/your/project
-CLONE_ROOT=/absolute/path/to/prd-agents
-[ -n "$PROJECT_ROOT" ] && [ "$PROJECT_ROOT" != "/" ] || { echo "PROJECT_ROOT must be a real project directory"; exit 1; }
-mkdir -p "$PROJECT_ROOT/.claude/agents" "$PROJECT_ROOT/.claude/skills"
-cp "$CLONE_ROOT"/agents/prd-*.md "$PROJECT_ROOT/.claude/agents/"
-rm -rf "$PROJECT_ROOT/.claude/skills/prd-pipeline"
-cp -R "$CLONE_ROOT"/skills/prd-pipeline "$PROJECT_ROOT/.claude/skills/"
-```
+The installer writes only `agents/prd-*.md` files from this repository and `skills/prd-pipeline/`. Everything else in `.claude` stays as it is: Claude Code sessions (`projects/`, `sessions/`, `history.jsonl`), memory, settings, `CLAUDE.md`, and other agents and skills.
 
-The `PROJECT_ROOT` guard aborts before `rm -rf` when `PROJECT_ROOT` is empty or `/`, so removal cannot act on the root filesystem.
-
-Inspect or back up `$PROJECT_ROOT/.claude/skills/prd-pipeline` before removal.
+Do not clone this repository into `~/.claude` itself. Git can then overwrite or delete your own files there.
 
 Agents find shared standards in this order: the absolute path the pipeline passes, then `<workspace root>/.claude/skills/prd-pipeline/references/prd-shared-authoring-standards.md`, then `~/.claude/skills/prd-pipeline/references/prd-shared-authoring-standards.md`. A project-level installation therefore takes precedence over a user-level one. Earlier versions installed the file at `~/.claude/prd-shared-authoring-standards.md`; that copy is no longer read and can be deleted.
 
@@ -109,7 +103,7 @@ Start Claude Code from target workspace, then invoke canonical pipeline.
 /prd-pipeline Create a use-case PRD for resetting a password as a Generic User.
 ```
 
-For update or Figma-backed work, pass target path, relevant source context, and Figma URL in same `/prd-pipeline` request. Pipeline derives safe decisions from supplied context. It runs with `context: fork` and cannot prompt mid-run, so when it cannot derive a decision safely it stops with `BLOCKED` and returns the exact unresolved list. For unresolved roles, re-invoke `/prd-pipeline` with explicit approval for that exact list in the request.
+For update or design-backed work, pass target path, relevant source context, and design links in same `/prd-pipeline` request. Pipeline derives safe decisions from supplied context. It runs with `context: fork` and cannot prompt mid-run, so when it cannot derive a decision safely it stops with `BLOCKED` and returns the exact unresolved list. For unresolved roles, re-invoke `/prd-pipeline` with explicit approval for that exact list in the request.
 
 ### Invocation examples
 
@@ -151,6 +145,35 @@ Workspace root: /absolute/path/to/project
 Target path: /absolute/path/to/project/business-requirements/example.md
 ```
 
+Write a PRD from a design studio concept made first:
+
+```text
+/prd-pipeline Create a use-case PRD for contractor job management from this concept:
+https://<site>/concept/<id>
+
+Workspace root: /absolute/path/to/project
+```
+
+Add design links to a PRD that was written before its design. Requirements stay as they are, and differences become Open Questions:
+
+```text
+/prd-pipeline Update this PRD: add the links to its design.
+https://<site>/s/<file>/<page>/<section>
+
+Workspace root: /absolute/path/to/project
+Target path: /absolute/path/to/project/docs/prd/example.md
+```
+
+Bring a PRD in line with changes made in the design studio:
+
+```text
+/prd-pipeline Sync this PRD from these frames:
+https://<site>/f/<file>/<frame>
+
+Workspace root: /absolute/path/to/project
+Target path: /absolute/path/to/project/docs/prd/example.md
+```
+
 Optional explicit inputs reduce blocked runs:
 
 ```text
@@ -165,11 +188,11 @@ Use `/prd-pipeline` for complete runs. Invoke a named specialist only when requi
 
 Pipeline reports absolute run artifact location in terminal response under `Artifacts:`. Pipeline stores artifacts outside repository source and does not source-control them. Never add generated PRDs, credentials, runtime state, or run artifacts to Git.
 
-Every phase directory has both `manifest.json` and `content.md`, including skipped phases. `manifest.json` stores normalized machine-readable state. `content.md` begins with normalized handoff envelope then preserves worker output or local evidence. Every terminal run has `07-summary`. Runs reaching QA include `05-qa-attempt-N`; only a run whose final QA verdict is `CHECKLIST_PASSED` needs a Phase 6 artifact — `06-repair-skipped`, `06-consolidation-attempt-1`, or the `06-repair-attempt-N` pairs already recorded for the run. Early terminal runs from LOAD, PLAN, CONTEXT, FIGMA, or AUTHOR stop with `07-summary` and do not create Phase 6 artifact. A blocking QA terminal stopped before a passing verdict also carries no Phase 6 artifact.
+Every phase directory has both `manifest.json` and `content.md`, including skipped phases. `manifest.json` stores normalized machine-readable state. `content.md` begins with normalized handoff envelope then preserves worker output or local evidence. Every terminal run has `07-summary`. Runs reaching QA include `05-qa-attempt-N`; only a run whose final QA verdict is `CHECKLIST_PASSED` needs a Phase 6 artifact — `06-repair-skipped`, `06-consolidation-attempt-1`, or the `06-repair-attempt-N` pairs already recorded for the run. Early terminal runs from LOAD, PLAN, CONTEXT, DESIGN, or AUTHOR stop with `07-summary` and do not create Phase 6 artifact. A blocking QA terminal stopped before a passing verdict also carries no Phase 6 artifact.
 
-Successful terminal response has `PRD_PIPELINE_COMPLETE`, absolute target path, document type, mode, completed stages, `CHECKLIST_PASSED`, retry accounting, artifact directory, and notes. Blocked or failed terminal response has `PRD_PIPELINE_BLOCKED` or `PRD_PIPELINE_FAILED`, phase, error, target, remediation, artifacts, and unresolved items.
+Successful terminal response has `PRD_PIPELINE_COMPLETE`, absolute target path, document type, mode, completed stages, `CHECKLIST_PASSED`, retry accounting, artifact directory, design source, design drift, follow-ups, and notes. Blocked or failed terminal response has `PRD_PIPELINE_BLOCKED` or `PRD_PIPELINE_FAILED`, phase, error, target, remediation, artifacts, and unresolved items.
 
-## Status, retry, ClickUp, and Figma behavior
+## Status, retry, ClickUp, and design behavior
 
 ### Status and error signals
 
@@ -181,8 +204,8 @@ Successful terminal response has `PRD_PIPELINE_COMPLETE`, absolute target path, 
 | `ROLES_FILE_AMBIGUOUS` | Two or more `roles-permissions.md` files match and no roles path was supplied | Answer the returned question, then re-invoke with `Roles path: <path>` |
 | `PRD_ROOT_AMBIGUOUS` | Two or more `business-requirements/` or `prd/` candidates exist and no PRD root or absolute target was supplied | Answer the returned question, then re-invoke with `PRD root: <path>` |
 | `RISK_ITEMS_FOUND` | Requested roles do not resolve without approval | Correct roles or explicitly approve exact unresolved-role list |
-| `PLAN_INCOMPLETE` | Planner result lacks required fields or safe target resolution | Supply missing scope, roles, documents, target, outline, or complexity facts |
-| `FIGMA_READ_FAILURE` | Required Figma source failed, was inaccessible, or returned malformed output or no output at all (an empty response, not a sparse-but-valid analysis) | Verify MCP availability, the `inspect` toolset, and Figma access, then rerun |
+| `PLAN_INCOMPLETE` | Planner result lacks required fields or safe target resolution, or the request has both Figma and design studio links | Supply missing scope, roles, documents, target, outline, or complexity facts; or choose one design source |
+| `DESIGN_READ_FAILURE` | Required design source failed, was inaccessible, or returned malformed output or no output at all (an empty response, not a sparse-but-valid analysis) | Figma: verify MCP availability, the `inspect` toolset, and Figma access. Design studio: run `design-studio setup-mcp` in the workspace, restart Claude Code, and check the link. Then rerun |
 | `AUTHOR_INPUT_INVALID` | Selected author received invalid type, target, mode, or required handoff input | Correct planned input or target policy and rerun |
 | `AUTHOR_WRITE_FAILURE` | Author did not produce planned exact target | Correct target inputs or workspace write access, then rerun |
 | `DOCUMENT_NOT_FOUND` | Planned target cannot be read before QA or is absent after authoring | Restore or create exact planned target, then rerun |
@@ -215,7 +238,7 @@ These events do not consume normal retry budget:
 - initial checker run or later checker execution;
 - failed or empty author dispatch;
 - malformed, unsupported, or empty checker output;
-- Figma analysis or Figma access failure;
+- design analysis or design access failure;
 - input, workspace, role, target, or artifact validation failures;
 - optional consolidation pass after `CHECKLIST_PASSED`.
 
@@ -252,9 +275,22 @@ After `CHECKLIST_PASSED`, pipeline may perform one separate consolidation attemp
 
 Without supplied external evidence or authorized lookup, live ClickUp state is `NOT_CHECKED`. Pipeline may perform URL syntax checks but never treats syntax as live verification and never invents ClickUp URLs or validity claims.
 
-### Figma behavior
+### Design behavior
 
-Pipeline calls `prd-figma-reader` only for explicit Figma links in Plan Document. No planned links creates `03-figma` artifact pair with `SKIPPED` status and non-empty reason; skipped does not mean artifacts are absent. Required Figma source failure ends run with `FIGMA_READ_FAILURE`. An empty response means no output at all; sparse but valid analysis is evidence and does not become failure solely for being sparse.
+A run reads one design source: Figma, the design studio, or none. It never reads both. The order of work is free:
+
+| Order of work | Design phase | What the design may change |
+|---|---|---|
+| PRD first, design later | `SKIPPED` | Nothing. `## Flows` and `## Designs` are left out until links exist. |
+| Figma design or studio concept first, PRD from it | `SOURCE` | Elements, labels, states, and flow come from the design. |
+| Update with design studio links | `COMPARE` | Nothing. Each difference becomes an Open Question. |
+| Sync from the design studio, on request | `SYNC` | Differences are applied, except where the screen spec is older than the PRD. Those become Open Questions. |
+
+Screen specs are written from the PRD, so a PRD update leaves them behind. After a successful update the pipeline runs `design-studio drift` and reports the specs to review (`design_drift`). It never edits `design/`.
+
+When the workspace has a DocNexus index, the context analyzer reports HIGH connections and the checker compares the new text with the other PRDs. The index itself is refreshed by the caller after the run, from the `Follow-ups` line.
+
+Pipeline calls a design reader only for explicit design links in Plan Document. No planned links creates `03-design` artifact pair with `SKIPPED` status and non-empty reason; skipped does not mean artifacts are absent. Required design source failure ends run with `DESIGN_READ_FAILURE`. An empty response means no output at all; sparse but valid analysis is evidence and does not become failure solely for being sparse.
 
 ## Workspace conventions
 
@@ -278,7 +314,7 @@ Headings are an H1 title, unnumbered H2 sections, and H3 subsections (H4 only in
 
 ### Functional design boundary
 
-`prd-figma-reader` is read-only. It records functional labels, element types, states, statuses, behavior, validation hints, visibility, placement (region, container, grouping), navigation, literal content, source URL, node ID, screens analysed, and unresolved ambiguities. It does not report appearance or call Figma write, comment, annotation, FigJam edit, or Slides edit tools. It never calls `figma_call`, which v2 marks destructive because it runs other tools by name. Agent-authored diagrams use ASCII in plain `text` code blocks unless user asks for Mermaid.
+`prd-figma-reader` is read-only. It records functional labels, element types, states, statuses, behavior, validation hints, visibility, placement (region, container, grouping), navigation, literal content, source URL, node ID, screens analysed, and unresolved ambiguities. It does not report appearance or call Figma write, comment, annotation, FigJam edit, or Slides edit tools. It never calls `figma_call`, which v2 marks destructive because it runs other tools by name. `prd-studio-reader` is read-only too: it reads specs, flows, and concepts, and never calls the studio's `update_spec`, `set_spec_source`, or `check`. Agent-authored diagrams use ASCII in plain `text` code blocks unless user asks for Mermaid.
 
 ## Development and validation
 
@@ -288,11 +324,15 @@ Run commands from repository root.
 
 ```bash
 python3 -m unittest discover -s skills/prd-pipeline/tests -p 'test_*.py' -v
+python3 -m unittest discover -s tests -p 'test_*.py' -v
 python3 skills/prd-pipeline/scripts/validate-prd-pipeline.py package --skill-root skills/prd-pipeline
 python3 skills/prd-pipeline/scripts/validate-prd-pipeline.py run --run-dir /absolute/path/to/run --repository-root /absolute/path/to/workspace
-python3 -m py_compile skills/prd-pipeline/scripts/validate-prd-pipeline.py skills/prd-pipeline/tests/test_validate_prd_pipeline.py
+python3 -m py_compile skills/prd-pipeline/scripts/validate-prd-pipeline.py skills/prd-pipeline/tests/test_validate_prd_pipeline.py install.py
 git diff --check
+python3 install.py
 ```
+
+`install.py` finds `agents/prd-*.md` and everything in `skills/prd-pipeline/` by itself. When a change adds another kind of component (a second skill, a hook, a command), or moves one, update `SOURCES` in `install.py` in the same change. `tests/test_install.py` fails while a file under `agents/` or `skills/` is not covered.
 
 The run validator receives `--repository-root` so it can reject accidental run artifacts inside target repository. Use an artifact directory outside that root.
 
@@ -308,6 +348,7 @@ expected = {
     "prd-planner",
     "prd-context-role-analyzer",
     "prd-figma-reader",
+    "prd-studio-reader",
     "prd-author",
     "prd-noti-req-author",
     "prd-email-req-author",
@@ -315,7 +356,7 @@ expected = {
 }
 
 files = sorted(Path("agents").glob("prd-*.md"))
-assert len(files) == 8, f"expected 8 PRD agents, found {len(files)}"
+assert len(files) == 9, f"expected 9 PRD agents, found {len(files)}"
 names = set()
 for path in files:
     match = re.search(r"^name:\s*([^\s]+)\s*$", path.read_text(), re.MULTILINE)
@@ -335,10 +376,10 @@ orchestrator = Path("agents/prd-orchestrator.md").read_text()
 for name in expected - {"prd-orchestrator"}:
     assert f"`{name}`" in orchestrator, f"orchestrator does not reference {name}"
 assert "`prd-pipeline` is the executable coordinator" in orchestrator
-print("validated 8 PRD agents, pipeline package, shared standards, and orchestrator references")
+print("validated 9 PRD agents, pipeline package, shared standards, and orchestrator references")
 PY
 ```
 
 ## Privacy and repository scope
 
-Root `.gitignore` denies all files by default and includes only tracked agent sources, `skills/prd-pipeline/` (including shared standards), and README. Keep local Claude Code settings, tokens, MCP credentials, histories, caches, sessions, generated requirements, and run artifacts out of version control.
+Root `.gitignore` denies all files by default and includes only tracked agent sources, `skills/prd-pipeline/` (including shared standards), the installer and its tests, `.claude/CLAUDE.md`, and README. Keep local Claude Code settings, tokens, MCP credentials, histories, caches, sessions, generated requirements, and run artifacts out of version control.

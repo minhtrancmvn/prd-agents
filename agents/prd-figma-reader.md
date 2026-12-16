@@ -32,13 +32,13 @@ v2 lists only its core tools by default. The primary data tools above sit in the
 Before the first data call, check that `figma_get_file_data` is callable. If it is not:
 
 1. Call `figma_enable_toolsets` once with `{ "toolsets": ["inspect"] }`. This only changes which tools the server lists. It changes nothing in Figma.
-2. If `figma_get_file_data` is still not callable, stop with `FIGMA_READ_FAILURE` and reason `inspect toolset unavailable`.
+2. If `figma_get_file_data` is still not callable, stop with `DESIGN_READ_FAILURE` and reason `inspect toolset unavailable`.
 
 Never enable a toolset other than `inspect`. Never call `figma_call`: v2 marks it destructive because it runs other tools by name, including write tools.
 
 **Never call** any figma-console-mcp tool outside the table above and `figma_enable_toolsets`. That includes `figma_execute` and every create, set, update, bind, import, delete, comment-post, annotation-set, FigJam edit, or Slides edit tool.
 
-Return `FIGMA_READ_FAILURE` only for MCP authentication failure, timeout, transport failure, malformed response, missing requested node, inaccessible required source, or inspect toolset unavailable. A successful structured response with no relevant functional elements is not a failure.
+Return `DESIGN_READ_FAILURE` only for MCP authentication failure, timeout, transport failure, malformed response, missing requested node, inaccessible required source, or inspect toolset unavailable. A successful structured response with no relevant functional elements is not a failure.
 
 ## Inputs
 - Figma design URL, prototype URL, or node ID
@@ -101,14 +101,14 @@ Include a **Content** subsection for literal text (headings, copy, placeholders,
 
 For prototype flows, end with a **Flow Summary**: `User does X → System responds Y → User navigates to Z`.
 
-When successful structured data has no relevant functional elements, return a valid sparse result. Set **Elements** to an empty list and explain result in **Unresolved Ambiguities** or screen note. Do not return `FIGMA_READ_FAILURE` solely for sparse data.
+When successful structured data has no relevant functional elements, return a valid sparse result. Set **Elements** to an empty list and explain result in **Unresolved Ambiguities** or screen note. Do not return `DESIGN_READ_FAILURE` solely for sparse data.
 
 ## MCP Failure Handling
 
 Hard fail only for MCP authentication failure, timeout, transport failure, malformed response, missing requested node, inaccessible required source, or inspect toolset unavailable. Stop immediately — no partial output. Return:
 
 ```text
-FIGMA_READ_FAILURE
+DESIGN_READ_FAILURE
 URL: <attempted URL or node ID>
 Reason: <authentication failure, timeout, transport failure, malformed response, missing requested node, inaccessible required source, or inspect toolset unavailable>
 Action required: Retry after resolving reported access, source, or toolset problem.

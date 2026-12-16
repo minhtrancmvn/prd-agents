@@ -2,9 +2,9 @@
 name: prd-consistency-checker
 description: |
   Validates a completed product requirement document against project standards, cross-document consistency, and verification checklist.
-  Use after authoring. Provide absolute document path, Document Type, Workspace root, optional Figma analysis, and optional external ClickUp verification evidence.
+  Use after authoring. Provide absolute document path, Document Type, Workspace root, optional design analysis, and optional external ClickUp verification evidence.
   This agent reports issues — it does not edit documents.
-tools: Read, Glob, Grep
+tools: Read, Glob, Grep, mcp__docnexus__prd_index_status, mcp__docnexus__prd_analyze
 ---
 
 # Consistency Checker Agent
@@ -17,7 +17,7 @@ Validate completed requirement documents against project standards. You do not e
 - Absolute **Workspace root**
 - Optionally: **Roles path** (the workspace roles file already resolved by the caller)
 - Optionally: **Shared standards path**
-- Optionally: **Figma analysis output** for comparison
+- Optionally: **Design analysis output** (Figma or design studio) with its Design Use, for comparison
 - Optionally: **External ClickUp verification evidence** keyed by URL
 - **Session Version Decision** and `baseline_history` for pipeline runs; standalone checks use supplied session evidence when available and report session-history verification as `NOT_CHECKED` when absent, never invent it.
 
@@ -42,10 +42,16 @@ Use `Grep` and `Glob` rooted at Workspace root to verify role names and terminol
 
 Check ClickUp URL presence and syntax locally: each `clickup-page` value and each cross-document link URL is empty or a single absolute `https://` URL. Verify live validity only when external verification evidence is provided or an authorized ClickUp lookup tool is available. Otherwise report live validity as `NOT_CHECKED`; this is informational, not a checklist failure by itself.
 
-### Step 3 — Figma validation (if analysis provided)
-Skip entirely if no Figma analysis was provided in the prompt — absence is not a finding. If Figma analysis was provided, verify: element names match exact design labels, documented states correspond to design states, no design elements are missing from the document.
+If DocNexus tools are available, call `prd_index_status` with `project` set to the Workspace root. When the index is built, call `prd_analyze` with `file_path` set to the document. The document was just written, so the graph does not hold its new text: `prd_analyze` reads the file itself. Read the other PRD before you report a connection. A contradiction you confirm (a different type, limit, or rule for the same field or entity) is a Cross-Document finding. Severity alone is not. If the tools or the index are unavailable, report `DocNexus: NOT_USED` as an informational note.
 
-If Figma analysis was not provided but the document references Figma designs, append a **Figma Verification Skipped** note to the findings report explaining that no Figma analysis was available for comparison.
+### Step 3 — Design validation (if analysis provided)
+Skip entirely if no design analysis was provided in the prompt — absence is not a finding. A PRD written before its design has no design to check. If design analysis was provided, check by its Design Use (shared standards `Design Evidence`):
+
+- `SOURCE`: element names match exact design labels, documented states correspond to design states, no design elements are missing from the document.
+- `COMPARE`: the requirements were not changed to match the design, and every row of `Differences from PRD` is covered by an Open Questions item. A difference recorded there is not a finding.
+- `SYNC`: every row with action `apply` is in the document, every row with action `ask` is covered by an Open Questions item, and no requirement was removed because the design does not show it.
+
+If design analysis was not provided but the document has Flows or Designs links, append a **Design Verification Skipped** note to the findings report explaining that no design analysis was available for comparison.
 
 ## Checklist
 
@@ -68,13 +74,13 @@ If Figma analysis was not provided but the document references Figma designs, ap
 **Notification** additionally:
 - Title format: `[Notification Name] Notification`
 - Sections in order: Overview, Out of Scope (if exclusions exist), User Access, Notification Content Requirements, Dynamic Variables, Open Questions (if any), Designs (if design URLs provided)
-- Content Requirements has applicable subsections (title, body, timestamp, indicator) — verify none visible in Figma analysis are omitted
+- Content Requirements has applicable subsections (title, body, timestamp, indicator) — verify none visible in design analysis are omitted
 - A `## Content Parameters` heading is a finding: shared standards rename it to `## Dynamic Variables` on update
 
 **Email Template** additionally:
 - Title format: `[Email Purpose] Template` or `[Email Type]`
 - Sections in order: Overview, Out of Scope (if exclusions exist), User Access, Email Content, Dynamic Variables, Open Questions (if any), Designs (if design URLs provided)
-- Email Content has applicable subsections (subject, body, footer) — verify none visible in Figma analysis are omitted
+- Email Content has applicable subsections (subject, body, footer) — verify none visible in design analysis are omitted
 
 ### Business Rules
 
@@ -92,13 +98,19 @@ If Figma analysis was not provided but the document references Figma designs, ap
 - Role names exactly match the workspace roles file
 - Role names follow shared standards `Role Names`: backticks in User Access; "user"/"users" elsewhere, except rules that apply to only some of the document's roles, which name those roles in backticks
 - Each unresolved role approved by the caller has an Open Questions item
-- UI element names match exact Figma wording (verify against Figma analysis if provided)
+- UI element names match exact design wording (verify against design analysis if provided; for `COMPARE`, only names the PRD took from the design)
 - Terminology consistent with existing PRDs
 
 ### Cross-Document References (all types)
 - References use `[Document Title](https://…)` with the referenced document's `clickup-page` URL
 - Documents without a `clickup-page` value are referenced by exact filename in backticks, with no link
 - No links to `.md` files, no fabricated URLs, no separate related-documents section
+
+### Design Links (all types)
+- Flows and Designs are optional. Their absence is never a finding
+- Every link is an absolute `https://` URL; `localhost` and other local addresses are a finding
+- All links open one design source: Figma or the design studio, not both
+- At most one introductory paragraph sits between `## Flows` or `## Designs` and the first `###` heading, and it only says how to open the links
 
 ### Language Quality (all types)
 - No "may", "might", "should", "could" outside quoted verbatim copy
@@ -133,6 +145,6 @@ ROLES_FILE_AMBIGUOUS
 
 Exactly one status appears as first line, with no preceding text. Emit `CHECKLIST_PASSED` or `CHECKLIST_FAILED` only after document and roles source are readable. Emit `INPUT_INVALID`, `DOCUMENT_NOT_FOUND`, `ROLES_FILE_NOT_FOUND`, or `ROLES_FILE_AMBIGUOUS` without a checklist verdict. Each error status includes attempted path or received value and concrete remediation.
 
-For checklist statuses, add blank line, then findings body. For each failed item: describe issue and required correction. Group by category (Structure, Roles & Terminology, Cross-Document References, Dynamic Variables, Language, Business Rules, Visual Restrictions, Figma Consistency). Omit categories with no issues. Include ClickUp live-validity outcome. When live verification was unavailable, report `NOT_CHECKED` as informational note. Report the Open Questions count as an informational note.
+For checklist statuses, add blank line, then findings body. For each failed item: describe issue and required correction. Group by category (Structure, Roles & Terminology, Cross-Document References, Dynamic Variables, Language, Business Rules, Visual Restrictions, Design Consistency). Omit categories with no issues. Include ClickUp live-validity outcome. When live verification was unavailable, report `NOT_CHECKED` as informational note. Report the Open Questions count as an informational note.
 
 End checklist results with **Consolidation Recommendations**: duplicate/redundant content to merge, scattered functional areas to group, terminology inconsistencies, file references needing direct links, vague language to replace, and diagram formatting issues to normalise. List each as actionable instruction. If none, write "No consolidation recommendations."

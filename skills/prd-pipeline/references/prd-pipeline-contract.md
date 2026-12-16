@@ -26,6 +26,14 @@ Preserve all pre-session history rows verbatim except the selected latest row un
 
 If initial add-new/edit-latest intent is unclear, PLAN returns `BLOCKED` / `PLAN_INCOMPLETE`, unresolved item `Version intent unresolved`, and `Remediation: For <target_path>, add a new version or edit the latest version?` The caller must ask this question as the next user-facing step before re-invoking with the answer and prior context. Do not silently choose edit-latest from an unqualified update request. No author dispatch while unresolved. Historical rows remain unchanged except the selected row for EDIT_LATEST.
 
+## Design source
+
+A run reads one design source: `FIGMA`, `STUDIO`, or `NONE`. `NONE` is a normal result: the PRD often exists before its design. Links of both kinds in one request block PLAN with `PLAN_INCOMPLETE`, unresolved item `Design source conflict`, and `Remediation: Which design source should this run use: Figma or the design studio?`
+
+The Design Use (`SOURCE`, `COMPARE`, `SYNC`) is defined in shared standards `Design Evidence`. Carry it unchanged from PLAN through AUTHOR, QA, and every repair.
+
+The pipeline never writes to `design/`. It reports screen specs that no longer match the PRD, and the caller updates them.
+
 ## Normalized handoff envelope
 
 Every phase returns this exact envelope before phase-specific payload.
@@ -33,7 +41,7 @@ Every phase returns this exact envelope before phase-specific payload.
 ```text
 STATUS: SUCCESS | SUCCESS_WITH_WARNINGS | SKIPPED | BLOCKED | FAILED
 AGENT: <agent-name-or-pipeline>
-PHASE: LOAD | PLAN | CONTEXT | FIGMA | AUTHOR | QA | REPAIR | REPORT
+PHASE: LOAD | PLAN | CONTEXT | DESIGN | AUTHOR | QA | REPAIR | REPORT
 DOCUMENT_TYPE: Use Case | Notification | Email Template | UNKNOWN
 MODE: CREATE | UPDATE | UNKNOWN
 TARGET_PATH: <absolute-path-or-empty>
@@ -45,18 +53,19 @@ ERROR_CODE: <allowed-error-code-or-NONE>
 ERROR_DETAILS: <details-or-NONE>
 ```
 
-`STATUS` values are `SUCCESS`, `SUCCESS_WITH_WARNINGS`, `SKIPPED`, `BLOCKED`, and `FAILED`. Error codes are `NONE`, `INPUT_INVALID`, `DOCUMENT_NOT_FOUND`, `WORKSPACE_NOT_FOUND`, `PLAN_INCOMPLETE`, `PRD_ROOT_AMBIGUOUS`, `ROLES_FILE_NOT_FOUND`, `ROLES_FILE_AMBIGUOUS`, `RISK_ITEMS_FOUND`, `FIGMA_READ_FAILURE`, `AUTHOR_INPUT_INVALID`, `AUTHOR_WRITE_FAILURE`, `CHECKLIST_FAILED`, `QA_RETRY_EXHAUSTED`, `CONSOLIDATION_REGRESSION`, and `VALIDATION_FAILED`.
+`STATUS` values are `SUCCESS`, `SUCCESS_WITH_WARNINGS`, `SKIPPED`, `BLOCKED`, and `FAILED`. Error codes are `NONE`, `INPUT_INVALID`, `DOCUMENT_NOT_FOUND`, `WORKSPACE_NOT_FOUND`, `PLAN_INCOMPLETE`, `PRD_ROOT_AMBIGUOUS`, `ROLES_FILE_NOT_FOUND`, `ROLES_FILE_AMBIGUOUS`, `RISK_ITEMS_FOUND`, `DESIGN_READ_FAILURE`, `AUTHOR_INPUT_INVALID`, `AUTHOR_WRITE_FAILURE`, `CHECKLIST_FAILED`, `QA_RETRY_EXHAUSTED`, `CONSOLIDATION_REGRESSION`, and `VALIDATION_FAILED`.
 
 ## Specialist request contract
 
 | Specialist | Exact inputs | Required result |
 |---|---|---|
-| `prd-planner` | Full request, supplementary context, workspace root, target-path policy, optional PRD root, shared standards path | Plan Document with document type, scope, roles, files, target path, section outline, complexity; or `PRD_ROOT_AMBIGUOUS` with candidate paths and question. |
+| `prd-planner` | Full request, supplementary context, workspace root, target-path policy, optional PRD root, shared standards path | Plan Document with document type, scope, roles, files, target path, section outline, complexity; or `PRD_ROOT_AMBIGUOUS` with candidate paths and question, or `DESIGN_SOURCE_CONFLICT` with links and question. |
 | `prd-context-role-analyzer` | Plan Document, confirmed target path, workspace root, optional roles path, complexity, shared standards path | Context Report with canonical roles, permissions, related PRDs, existing dynamic variables, and risks; or `ROLES_FILE_NOT_FOUND` / `ROLES_FILE_AMBIGUOUS`. |
 | `prd-figma-reader` | Figma URLs/node IDs, Scope Summary verbatim, run context | Structured design analysis, or explicit sparse/ambiguous warning. |
-| `prd-author` | Plan Document, Context Report, optional Figma analysis, absolute target path, shared standards, approved role instructions, Session Version Decision | `AUTHOR_COMPLETE` block with Use Case PRD write result and self-checks, or `AUTHOR_NEEDS_INPUT` with question. |
-| `prd-noti-req-author` | Plan Document, Context Report, optional design summary, absolute target path, shared standards, approved role instructions, Session Version Decision | `AUTHOR_COMPLETE` block with notification requirements write result and self-checks, or `AUTHOR_NEEDS_INPUT` with question. |
-| `prd-email-req-author` | Plan Document, Context Report, optional Figma analysis, absolute target path, shared standards, approved role instructions, Session Version Decision | `AUTHOR_COMPLETE` block with email template requirements write result and self-checks, or `AUTHOR_NEEDS_INPUT` with question. |
+| `prd-studio-reader` | Design studio links, Scope Summary verbatim, workspace root, target path, Design Use, drift result for `COMPARE` and `SYNC` | Structured design analysis with links for the PRD, and `Differences from PRD` for `COMPARE` and `SYNC`; or `DESIGN_READ_FAILURE`. |
+| `prd-author` | Plan Document, Context Report, optional design analysis with Design Use, absolute target path, shared standards, approved role instructions, Session Version Decision | `AUTHOR_COMPLETE` block with Use Case PRD write result and self-checks, or `AUTHOR_NEEDS_INPUT` with question. |
+| `prd-noti-req-author` | Plan Document, Context Report, optional design analysis with Design Use, absolute target path, shared standards, approved role instructions, Session Version Decision | `AUTHOR_COMPLETE` block with notification requirements write result and self-checks, or `AUTHOR_NEEDS_INPUT` with question. |
+| `prd-email-req-author` | Plan Document, Context Report, optional design analysis with Design Use, absolute target path, shared standards, approved role instructions, Session Version Decision | `AUTHOR_COMPLETE` block with email template requirements write result and self-checks, or `AUTHOR_NEEDS_INPUT` with question. |
 | `prd-consistency-checker` | Absolute target path, document type, workspace root, resolved roles path, shared standards path, optional design analysis, optional ClickUp verification evidence, Session Version Decision and baseline history | Mutually exclusive QA verdict and normalized findings. |
 
 ## Phase result gates
@@ -65,8 +74,8 @@ ERROR_DETAILS: <details-or-NONE>
 |---|---|---|---|---|
 | `LOAD` | Request non-empty, workspace resolves, run directory exists | `SUCCESS` | `BLOCKED` with `INPUT_INVALID` or `WORKSPACE_NOT_FOUND` | `PLAN` |
 | `PLAN` | Seven plan fields populated, target path resolved, Session Version Decision resolved | `SUCCESS` | `BLOCKED` with `PLAN_INCOMPLETE` or `PRD_ROOT_AMBIGUOUS` | `CONTEXT` |
-| `CONTEXT` | Roles readable and resolution complete, or approved unresolved roles | `SUCCESS` | `BLOCKED` with `ROLES_FILE_NOT_FOUND`, `ROLES_FILE_AMBIGUOUS`, or `RISK_ITEMS_FOUND` | `FIGMA` or `AUTHOR` |
-| `FIGMA` | Every required source analyzed, or structured warning recorded | `SUCCESS` or `SUCCESS_WITH_WARNINGS`; no links uses `SKIPPED` | `FAILED` with `FIGMA_READ_FAILURE` | `AUTHOR` |
+| `CONTEXT` | Roles readable and resolution complete, or approved unresolved roles | `SUCCESS` | `BLOCKED` with `ROLES_FILE_NOT_FOUND`, `ROLES_FILE_AMBIGUOUS`, or `RISK_ITEMS_FOUND` | `DESIGN` or `AUTHOR` |
+| `DESIGN` | Every required source analyzed, or structured warning recorded | `SUCCESS` or `SUCCESS_WITH_WARNINGS`; no links uses `SKIPPED` | `FAILED` with `DESIGN_READ_FAILURE` | `AUTHOR` |
 | `AUTHOR` | `AUTHOR_COMPLETE` returned, target exists, type/mode match, self-checks pass | `SUCCESS` | `FAILED` with typed author error | `QA` |
 | `QA` | `CHECKLIST_PASSED` and no blocking findings | `SUCCESS` | `CHECKLIST_FAILED` enters repair while budget remains | `REPORT` or `REPAIR` |
 | `REPAIR` | Recheck passes; consolidation recheck cannot regress | `SUCCESS` | `FAILED` with `QA_RETRY_EXHAUSTED` or `CONSOLIDATION_REGRESSION` | `QA` or `REPORT` |
@@ -109,7 +118,10 @@ Stages: <completed stage list>
 QA: CHECKLIST_PASSED
 Retries: <normal retries>/<limit>; consolidation=<none|passed>
 Artifacts: <absolute run artifact directory>
-Notes: <Figma and informational notes, or NONE>
+Design: <NONE | FIGMA | STUDIO> (<SOURCE | COMPARE | SYNC | no links supplied>)
+Design drift: <NOT_APPLICABLE | NOT_CHECKED | CURRENT | REVIEW_NEEDED>; <stale or unversioned specs, reason, or NONE>
+Follow-ups: <ordered steps for the caller, or NONE>
+Notes: <HIGH DocNexus connections and informational notes, or NONE>
 ```
 
 Blocked or failed final response:
