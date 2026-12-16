@@ -87,7 +87,7 @@ class InstallTests(unittest.TestCase):
             (self.claude / name).parent.mkdir(parents=True, exist_ok=True)
             (self.claude / name).write_text("mine", encoding="utf-8")
         self.assertEqual(self.run_install()[0], 0)
-        (self.source / "agents/prd-orchestrator.md").unlink()
+        (self.source / "agents/prd-figma-reader.md").unlink()
         self.assertEqual(self.run_install("--force")[0], 0)
         for name in others:
             self.assertEqual((self.claude / name).read_text(encoding="utf-8"), "mine", name)
@@ -97,13 +97,13 @@ class InstallTests(unittest.TestCase):
     def test_update_replaces_changed_files_and_removes_dropped_ones(self) -> None:
         self.run_install()
         (self.source / AGENT).write_text("new version", encoding="utf-8")
-        (self.source / "agents/prd-orchestrator.md").unlink()
+        (self.source / "agents/prd-figma-reader.md").unlink()
         code, output = self.run_install("--check")
         self.assertEqual(code, 1)
         self.assertIn(AGENT, output)
         self.assertEqual(self.run_install()[0], 0)
         self.assertEqual((self.claude / AGENT).read_text(encoding="utf-8"), "new version")
-        self.assertFalse((self.claude / "agents/prd-orchestrator.md").exists())
+        self.assertFalse((self.claude / "agents/prd-figma-reader.md").exists())
         self.assertEqual(self.run_install("--check")[0], 0)
 
     def test_edits_made_in_the_installed_copy_stop_the_update(self) -> None:

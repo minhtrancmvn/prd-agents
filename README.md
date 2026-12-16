@@ -1,16 +1,18 @@
 # PRD Agents
 
-PRD Agents provides nine specialists, one canonical pipeline skill, and shared authoring standards for creating and updating use-case product requirements documents (PRDs), notification requirements, and email-template requirements. `prd-pipeline` is sole executable entry point for full end-to-end runs. `prd-orchestrator` is legacy compatibility policy only; it does not execute or coordinate a full run.
+PRD Agents provides six specialists, one canonical pipeline skill, and shared authoring standards for creating and updating use-case product requirements documents (PRDs), notification requirements, and email-template requirements. `prd-pipeline` is sole executable entry point for full end-to-end runs.
 
 Repository tracks source definitions, the installer, and validation tooling only. Generated requirements, run artifacts, Claude Code settings, credentials, histories, caches, hooks, and databases are runtime state and remain outside version control.
 
 ## Supported documents
 
-| Document type | Author agent | Main output |
-|---|---|---|
-| Use Case | `prd-author` | User workflow, access, core functionality, grouped business rules, and optional flows or designs |
-| Notification | `prd-noti-req-author` | Trigger, recipients, delivery channel, exact notification content, and dynamic variables |
-| Email Template | `prd-email-req-author` | Trigger, recipients, delivery behavior, exact email content, and dynamic variables |
+`prd-author` writes all three. The document type decides the sections.
+
+| Document type | Main output |
+|---|---|
+| Use Case | User workflow, access, core functionality, grouped business rules, and optional flows or designs |
+| Notification | Trigger, recipients, delivery channel, exact notification content, and dynamic variables |
+| Email Template | Trigger, recipients, delivery behavior, exact email content, and dynamic variables |
 
 ## Workflow
 
@@ -25,7 +27,7 @@ LOAD -> PLAN -> CONTEXT -> DESIGN -> AUTHOR -> QA -> REPAIR/RECHECK -> REPORT
            +--> selects document type, target path, and retry budget
 ```
 
-`prd-pipeline` persists phase artifacts, dispatches specialists, applies gates, and validates completed runs. It invokes these workers in pipeline-controlled order: `prd-planner`, `prd-context-role-analyzer`, at most one design reader (`prd-figma-reader` or `prd-studio-reader`), one type-specific author, and `prd-consistency-checker`. Run a named specialist only for one prepared stage with required inputs already available. Full runs use `/prd-pipeline`; legacy `prd-orchestrator` remains policy-only.
+`prd-pipeline` persists phase artifacts, dispatches specialists, applies gates, and validates completed runs. It invokes these workers in pipeline-controlled order: `prd-planner`, `prd-context-role-analyzer`, at most one design reader (`prd-figma-reader` or `prd-studio-reader`), `prd-author`, and `prd-consistency-checker`. Run a named specialist only for one prepared stage with required inputs already available. Full runs use `/prd-pipeline`.
 
 ## Repository contents
 
@@ -40,14 +42,11 @@ LOAD -> PLAN -> CONTEXT -> DESIGN -> AUTHOR -> QA -> REPAIR/RECHECK -> REPORT
 | `install.py` | Installer | Installs, updates, and checks the installed copy |
 | `tests/test_install.py` | Installer tests | Test the installer, and that it covers every agent and skill file |
 | `.claude/CLAUDE.md` | Project instructions | Rules for Claude Code when it changes this repository |
-| `agents/prd-orchestrator.md` | `prd-orchestrator` | Legacy compatibility policy; directs full runs to `prd-pipeline` |
 | `agents/prd-planner.md` | `prd-planner` | Produces seven-field Plan Document |
 | `agents/prd-context-role-analyzer.md` | `prd-context-role-analyzer` | Resolves exact role names and related PRD context |
 | `agents/prd-figma-reader.md` | `prd-figma-reader` | Reads functional Figma details through read-only tools |
 | `agents/prd-studio-reader.md` | `prd-studio-reader` | Reads functional design studio details (frames, flows, concepts) through read-only tools |
-| `agents/prd-author.md` | `prd-author` | Writes or updates use-case PRDs |
-| `agents/prd-noti-req-author.md` | `prd-noti-req-author` | Writes or updates notification requirements |
-| `agents/prd-email-req-author.md` | `prd-email-req-author` | Writes or updates email-template requirements |
+| `agents/prd-author.md` | `prd-author` | Writes or updates use-case PRDs, notification requirements, and email-template requirements |
 | `agents/prd-consistency-checker.md` | `prd-consistency-checker` | Reports exclusive QA verdicts and normalized findings |
 
 Subagent files use Markdown with YAML frontmatter. Each definition declares explicit tool allowlist.
@@ -182,7 +181,7 @@ PRD root: /absolute/path/to/project/business-requirements
 Mode: CREATE
 ```
 
-Use `/prd-pipeline` for complete runs. Invoke a named specialist only when required inputs for that single stage already exist. Do not invoke `prd-orchestrator` for full runs; it is legacy routing and retry policy, not executable coordination.
+Use `/prd-pipeline` for complete runs. Invoke a named specialist only when required inputs for that single stage already exist.
 
 ## Run artifacts
 
@@ -206,10 +205,10 @@ Successful terminal response has `PRD_PIPELINE_COMPLETE`, absolute target path, 
 | `RISK_ITEMS_FOUND` | Requested roles do not resolve without approval | Correct roles or explicitly approve exact unresolved-role list |
 | `PLAN_INCOMPLETE` | Planner result lacks required fields or safe target resolution, or the request has both Figma and design studio links | Supply missing scope, roles, documents, target, outline, or complexity facts; or choose one design source |
 | `DESIGN_READ_FAILURE` | Required design source failed, was inaccessible, or returned malformed output or no output at all (an empty response, not a sparse-but-valid analysis) | Figma: verify MCP availability, the `inspect` toolset, and Figma access. Design studio: run `design-studio setup-mcp` in the workspace, restart Claude Code, and check the link. Then rerun |
-| `AUTHOR_INPUT_INVALID` | Selected author received invalid type, target, mode, or required handoff input | Correct planned input or target policy and rerun |
+| `AUTHOR_INPUT_INVALID` | The author received invalid type, target, mode, or required handoff input | Correct planned input or target policy and rerun |
 | `AUTHOR_WRITE_FAILURE` | Author did not produce planned exact target | Correct target inputs or workspace write access, then rerun |
 | `DOCUMENT_NOT_FOUND` | Planned target cannot be read before QA or is absent after authoring | Restore or create exact planned target, then rerun |
-| `CHECKLIST_FAILED` | QA found blocking findings with retry budget remaining | Pipeline supplies complete findings to selected author and reruns QA |
+| `CHECKLIST_FAILED` | QA found blocking findings with retry budget remaining | Pipeline supplies complete findings to the author and reruns QA |
 | `QA_RETRY_EXHAUSTED` | Normal correction budget consumed without clean QA | Resolve reported findings, then start new run |
 | `CONSOLIDATION_REGRESSION` | Optional post-pass consolidation caused QA failure | Revert or correct consolidation changes, then start new run |
 | `VALIDATION_FAILED` | Package or run-artifact validation failed, or worker/checker output was unsupported, mixed, empty, malformed, or an agent error | Repair reported artifact or contract issue; correct worker/checker input or availability; then start a new run or rerun validation as applicable |
@@ -229,7 +228,7 @@ Retry budget counts successful author correction attempts after a failed checkli
 
 `retry_count` increments only after all three conditions pass:
 
-1. Selected author returns non-empty correction output.
+1. The author returns non-empty correction output.
 2. Exact planned target remains present and readable.
 3. Pipeline persists complete `06-repair-attempt-N` artifact pair.
 
@@ -240,7 +239,18 @@ These events do not consume normal retry budget:
 - malformed, unsupported, or empty checker output;
 - design analysis or design access failure;
 - input, workspace, role, target, or artifact validation failures;
-- optional consolidation pass after `CHECKLIST_PASSED`.
+- optional consolidation pass after a first QA attempt with `CHECKLIST_PASSED`.
+
+### Recheck scope
+
+A correction fixes every finding and applies the checker's recommendations in one pass. The checker then says how much to check again:
+
+| What the checker found | Recheck | What it covers |
+|---|---|---|
+| Wording or format only, such as passive voice or rule numbering | `CHANGES` | The changed lines |
+| Anything about requirements, such as a contradiction, a missing rule, or a wrong role | `FULL` | The whole document |
+
+Both scopes read the diff of the correction. They check that every finding is fixed, that nothing else changed, and that no requirement was lost. The first QA attempt is always `FULL`.
 
 Simple timeline:
 
@@ -264,7 +274,7 @@ QA1 CHECKLIST_FAILED
   -> QA3 CHECKLIST_FAILED: QA_RETRY_EXHAUSTED
 ```
 
-After `CHECKLIST_PASSED`, pipeline may perform one separate consolidation attempt. Consolidation does not change `retry_count` and cannot create another consolidation attempt. Pipeline reruns QA once after consolidation:
+When the first QA attempt is `CHECKLIST_PASSED` with recommendations, pipeline may perform one separate consolidation attempt. Consolidation never follows a repair, does not change `retry_count`, and cannot create another consolidation attempt. Pipeline reruns QA once after consolidation, with scope `CHANGES`:
 
 - pass -> record `consolidation=passed`;
 - fail -> stop with `CONSOLIDATION_REGRESSION`; do not spend normal retry budget to repair that regression.
@@ -318,7 +328,7 @@ Headings are an H1 title, unnumbered H2 sections, and H3 subsections (H4 only in
 
 ## Development and validation
 
-Keep agent names unique, preserve YAML frontmatter, and keep `prd-pipeline` contract aligned with specialist prompts. `prd-orchestrator` must name all worker agents and direct full runs to pipeline. Read-only agents must not gain write tools without concrete need. When a test guards a read-only agent's `tools:` allowlist, pin the exact set so any added tool fails the suite. Author agents need `Write` and `Edit` for target requirement files.
+Keep agent names unique, preserve YAML frontmatter, and keep `prd-pipeline` contract aligned with specialist prompts. Read-only agents must not gain write tools without concrete need. When a test guards a read-only agent's `tools:` allowlist, pin the exact set so any added tool fails the suite. Author agents need `Write` and `Edit` for target requirement files.
 
 Run commands from repository root.
 
@@ -344,19 +354,16 @@ from pathlib import Path
 import re
 
 expected = {
-    "prd-orchestrator",
     "prd-planner",
     "prd-context-role-analyzer",
     "prd-figma-reader",
     "prd-studio-reader",
     "prd-author",
-    "prd-noti-req-author",
-    "prd-email-req-author",
     "prd-consistency-checker",
 }
 
 files = sorted(Path("agents").glob("prd-*.md"))
-assert len(files) == 9, f"expected 9 PRD agents, found {len(files)}"
+assert len(files) == 6, f"expected 6 PRD agents, found {len(files)}"
 names = set()
 for path in files:
     match = re.search(r"^name:\s*([^\s]+)\s*$", path.read_text(), re.MULTILINE)
@@ -372,11 +379,10 @@ for path in (
     Path("skills/prd-pipeline/tests/test_validate_prd_pipeline.py"),
 ):
     assert path.is_file(), f"missing pipeline file: {path}"
-orchestrator = Path("agents/prd-orchestrator.md").read_text()
-for name in expected - {"prd-orchestrator"}:
-    assert f"`{name}`" in orchestrator, f"orchestrator does not reference {name}"
-assert "`prd-pipeline` is the executable coordinator" in orchestrator
-print("validated 9 PRD agents, pipeline package, shared standards, and orchestrator references")
+skill = Path("skills/prd-pipeline/SKILL.md").read_text()
+for name in expected:
+    assert name in skill, f"pipeline skill does not reference {name}"
+print("validated 6 PRD agents, pipeline package, shared standards, and skill references")
 PY
 ```
 

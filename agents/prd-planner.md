@@ -21,7 +21,7 @@ Read the shared standards (`prd-shared-authoring-standards.md`). Use the absolut
 
 ## Plan Document Structure
 
-The Plan Document **MUST** include all seven mandatory fields below. Missing any field causes the orchestrator to halt.
+The Plan Document **MUST** include all seven mandatory fields below. Missing any field causes the pipeline to halt.
 
 ```markdown
 ## Document Type

@@ -63,10 +63,8 @@ ERROR_DETAILS: <details-or-NONE>
 | `prd-context-role-analyzer` | Plan Document, confirmed target path, workspace root, optional roles path, complexity, shared standards path | Context Report with canonical roles, permissions, related PRDs, existing dynamic variables, and risks; or `ROLES_FILE_NOT_FOUND` / `ROLES_FILE_AMBIGUOUS`. |
 | `prd-figma-reader` | Figma URLs/node IDs, Scope Summary verbatim, run context | Structured design analysis, or explicit sparse/ambiguous warning. |
 | `prd-studio-reader` | Design studio links, Scope Summary verbatim, workspace root, target path, Design Use, drift result for `COMPARE` and `SYNC` | Structured design analysis with links for the PRD, and `Differences from PRD` for `COMPARE` and `SYNC`; or `DESIGN_READ_FAILURE`. |
-| `prd-author` | Plan Document, Context Report, optional design analysis with Design Use, absolute target path, shared standards, approved role instructions, Session Version Decision | `AUTHOR_COMPLETE` block with Use Case PRD write result and self-checks, or `AUTHOR_NEEDS_INPUT` with question. |
-| `prd-noti-req-author` | Plan Document, Context Report, optional design analysis with Design Use, absolute target path, shared standards, approved role instructions, Session Version Decision | `AUTHOR_COMPLETE` block with notification requirements write result and self-checks, or `AUTHOR_NEEDS_INPUT` with question. |
-| `prd-email-req-author` | Plan Document, Context Report, optional design analysis with Design Use, absolute target path, shared standards, approved role instructions, Session Version Decision | `AUTHOR_COMPLETE` block with email template requirements write result and self-checks, or `AUTHOR_NEEDS_INPUT` with question. |
-| `prd-consistency-checker` | Absolute target path, document type, workspace root, resolved roles path, shared standards path, optional design analysis, optional ClickUp verification evidence, Session Version Decision and baseline history | Mutually exclusive QA verdict and normalized findings. |
+| `prd-author` | Plan Document with exact document type, Context Report, optional design analysis with Design Use, full checker report on a correction, absolute target path, shared standards, approved role instructions, Session Version Decision | `AUTHOR_COMPLETE` block with the write result for the document type and self-checks, or `AUTHOR_NEEDS_INPUT` with question. |
+| `prd-consistency-checker` | QA scope, diff and last checker report on a recheck, absolute target path, document type, workspace root, resolved roles path, shared standards path, optional design analysis, optional ClickUp verification evidence, Session Version Decision and baseline history | Mutually exclusive QA verdict and normalized findings, with a `Recheck:` line after `CHECKLIST_FAILED`. |
 
 ## Phase result gates
 
@@ -86,7 +84,10 @@ ERROR_DETAILS: <details-or-NONE>
 - `complexity: Simple` permits `retry_limit: 1` normal QA correction retry.
 - `complexity: Complex` permits `retry_limit: 2` normal QA correction retries.
 - `complexity: UNKNOWN` requires `retry_limit: 0` until planner resolves it; no correction retry is available.
-- Consolidation cleanup permits `consolidation_attempts: 1` as a separate pass. It does not consume normal QA retry budget.
+- A correction applies every finding and the consolidation recommendations in one pass.
+- The first QA attempt has scope `FULL`. After a correction, the recheck has scope `CHANGES` when the checker reported `Recheck: CHANGES`, which means that every finding was about wording or format. Otherwise it is `FULL`.
+- Every correction records its `changes.diff`, and every recheck reads it. Both scopes check that every finding is fixed, that nothing else changed, and that no requirement was lost. `CHANGES` then checks the changed lines only; `FULL` checks the whole document.
+- Consolidation cleanup permits `consolidation_attempts: 1` as a separate pass, only when the first QA attempt passed. It does not consume normal QA retry budget, and its recheck has scope `CHANGES`.
 - Exceeding normal budget ends run with `QA_RETRY_EXHAUSTED`.
 - A clean initial checklist followed by a regressing consolidation recheck ends run with `CONSOLIDATION_REGRESSION`.
 

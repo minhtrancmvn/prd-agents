@@ -1,6 +1,6 @@
 # Shared Authoring Standards
 
-Every PRD agent reads this file. Authors (`prd-author`, `prd-noti-req-author`, `prd-email-req-author`) apply every section alongside their document-type rules. `prd-consistency-checker` validates documents against it. `prd-planner` and `prd-context-role-analyzer` use Reference Files and Cross-Document References.
+Every PRD agent that writes, plans, or checks reads this file. `prd-author` applies every section alongside its document-type rules. `prd-consistency-checker` validates documents against it. `prd-planner` and `prd-context-role-analyzer` use Reference Files and Cross-Document References.
 
 ---
 

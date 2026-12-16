@@ -15,11 +15,11 @@ Each pipeline run writes durable artifacts outside repository source. Every pres
 ├── 05-qa-attempt-2/             # only when needed
 ├── 06-repair-skipped/            # required after clean QA when no consolidation
 ├── 06-repair-attempt-N/          # only when CHECKLIST_FAILED, N up to the retry limit
-├── 06-consolidation-attempt-1/   # only for optional post-pass consolidation
+├── 06-consolidation-attempt-1/   # only when the first QA attempt passed, optional
 └── 07-summary/
 ```
 
-`06-repair-attempt-N` uses `N` from `1` up to the plan's `retry_limit`: `1` for `Simple`, `2` for `Complex`. `05-qa-attempt-2` exists only after another QA attempt is needed. A Complex request can include a further QA/repair cycle within its retry limit. `06-repair-skipped` is required when clean QA proceeds without repair or consolidation. `06-repair-attempt-N` exists only after a failed QA result triggers repair. `06-consolidation-attempt-1` is separate from normal retry accounting and exists only for optional one-pass consolidation. `07-summary` is required for every terminal run.
+`06-repair-attempt-N` uses `N` from `1` up to the plan's `retry_limit`: `1` for `Simple`, `2` for `Complex`. `05-qa-attempt-2` exists only after another QA attempt is needed. A Complex request can include a further QA/repair cycle within its retry limit. `06-repair-skipped` is required when clean QA proceeds without repair or consolidation. `06-repair-attempt-N` exists only after a failed QA result triggers repair. `06-consolidation-attempt-1` is separate from normal retry accounting and exists only for optional one-pass consolidation after a first QA attempt that passed. It never follows a repair. `07-summary` is required for every terminal run.
 
 ## Early terminal layout
 
@@ -38,6 +38,8 @@ For a skipped design phase, `03-design/content.md` remains required. It records 
 
 Two phases may hold one more artifact, listed in their manifest: `design-drift.json`, the raw output of `design-studio drift`. `03-design` holds the state before authoring (`COMPARE` and `SYNC` only). `07-summary` holds the state after it.
 
+`06-repair-attempt-N` and `06-consolidation-attempt-1` hold two more artifacts, listed in their manifest: `before.md`, the target before the correction, and `changes.diff`, the `diff -u` from it to the corrected target. The next QA attempt reads the diff. `changes.diff` is required.
+
 ## Session Version Decision payload
 
 The 12-field envelope and manifest schema remain unchanged by this decision. After the envelope, `01-plan/content.md` records the resolved **Session Version Decision** (or unresolved intent and exact caller question). Carry the same payload through AUTHOR, QA, every repair/consolidation, and `07-summary/content.md`:
@@ -55,11 +57,11 @@ AUTHOR/QA/REPAIR content also records the actual table after each write and comp
 
 ## `manifest.json` schema
 
-Every manifest includes all keys in this example. `03-design` adds `design_source` and `07-summary` adds `design_drift` (see Field rules). `artifact_dir` and non-empty `target_path` are absolute paths. `artifacts[].path` is relative to its phase directory and cannot escape it.
+Every manifest includes all keys in this example. `03-design` adds `design_source`, QA attempts add `qa_scope` and `recheck_scope`, and `07-summary` adds `design_drift` (see Field rules). `artifact_dir` and non-empty `target_path` are absolute paths. `artifacts[].path` is relative to its phase directory and cannot escape it.
 
 ```json
 {
-  "schema_version": "1.1",
+  "schema_version": "1.2",
   "run_id": "prd-20260924-reset-password",
   "phase": "PLAN",
   "phase_number": 1,
@@ -90,7 +92,7 @@ Every manifest includes all keys in this example. `03-design` adds `design_sourc
 
 | Key | Rule |
 |---|---|
-| `schema_version` | Current schema is `1.1`. |
+| `schema_version` | Current schema is `1.2`. |
 | `run_id` | Stable run identifier shared by all phase manifests. |
 | `phase` / `phase_number` | Canonical phase name and numeric phase number. |
 | `agent` | Specialist or `prd-pipeline` producing normalized result. |
@@ -109,6 +111,8 @@ Every manifest includes all keys in this example. `03-design` adds `design_sourc
 | `qa_verdict` | QA outcome such as `NOT_RUN`, `CHECKLIST_PASSED`, or `CHECKLIST_FAILED`. |
 | `terminal` | `true` only for terminal result, normally `07-summary`. |
 | `design_source` | `03-design` only. `FIGMA`, `STUDIO`, or `NONE`. `NONE` and status `SKIPPED` always occur together. |
+| `qa_scope` | QA attempts only. `FULL` or `CHANGES`. The first attempt is `FULL`. After a failed attempt, `CHANGES` needs `recheck_scope: CHANGES` on that attempt. |
+| `recheck_scope` | QA attempts with `CHECKLIST_FAILED` only. `FULL` or `CHANGES`, from the checker's `Recheck:` line. |
 | `design_drift` | `07-summary` only. `NOT_APPLICABLE`, `NOT_CHECKED`, `CURRENT`, or `REVIEW_NEEDED`. Required on success. |
 | `artifacts` | Listed relative phase artifacts must exist. `content.md` is listed for every phase. |
 
