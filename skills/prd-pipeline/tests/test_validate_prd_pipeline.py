@@ -259,6 +259,31 @@ class SessionVersionContractTests(unittest.TestCase):
                 self.assertIn("Session Version Decision", row)
 
 
+class TerminalResponseContractTests(unittest.TestCase):
+    """The forked run's final message reaches the user unchanged, so it must read as markdown."""
+
+    SECTIONS = ((SKILL_PATH, "## Final Output"), (CONTRACT_PATH, "## Terminal responses"))
+
+    def test_terminal_responses_are_markdown_lists_not_text_blocks(self) -> None:
+        for path, heading in self.SECTIONS:
+            text = path.read_text(encoding="utf-8")
+            section = text.split(heading, 1)[1].split("\n## ", 1)[0]
+            with self.subTest(path=path.name):
+                self.assertNotIn("```text\nPRD_PIPELINE", text)
+                self.assertIn("reaches the user unchanged", section)
+                self.assertIn("The fences below only mark the templates.", section)
+                self.assertIn("`NONE` on one line", section)
+                self.assertIn("\nFollow-ups:\n\n1. ", section)
+                self.assertIn("\nNotes:\n\n- ", section)
+                self.assertIn("\nUnresolved:\n\n- ", section)
+                self.assertNotIn("semicolon-separated", section)
+
+    def test_skill_keeps_one_failure_template(self) -> None:
+        text = SKILL_PATH.read_text(encoding="utf-8")
+        self.assertEqual(text.count("\nPRD_PIPELINE_BLOCKED\n"), 1)
+        self.assertIn("report in the blocked or failed form under Final Output", text)
+
+
 class ReadmeContractTests(unittest.TestCase):
     def test_readme_documents_canonical_pipeline_contract(self) -> None:
         readme_text = README_PATH.read_text(encoding="utf-8")

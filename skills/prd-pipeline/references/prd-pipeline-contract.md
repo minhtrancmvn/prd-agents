@@ -108,33 +108,50 @@ QA-stage VALIDATION_FAILED: QA manifest status FAILED, error_code VALIDATION_FAI
 
 ## Terminal responses
 
+The pipeline runs in a fork, so its final message reaches the user unchanged. It is plain markdown, never inside a code fence. Each follow-up, note, and unresolved finding is its own list item. An empty list is its label and `NONE` on one line, for example `Notes: NONE`. The fences below only mark the templates.
+
 Successful final response:
 
-```text
+```markdown
 PRD_PIPELINE_COMPLETE
-Target: <absolute path>
-Document type: <type>
-Mode: <CREATE|UPDATE>
-Stages: <completed stage list>
-QA: CHECKLIST_PASSED
-Retries: <normal retries>/<limit>; consolidation=<none|passed>
-Artifacts: <absolute run artifact directory>
-Design: <NONE | FIGMA | STUDIO> (<SOURCE | COMPARE | SYNC | no links supplied>)
-Design drift: <NOT_APPLICABLE | NOT_CHECKED | CURRENT | REVIEW_NEEDED>; <stale or unversioned specs, reason, or NONE>
-Follow-ups: <ordered steps for the caller, or NONE>
-Notes: <HIGH DocNexus connections and informational notes, or NONE>
+
+- Target: `<absolute path>`
+- Document type: <type>
+- Mode: <CREATE|UPDATE>
+- Stages: <completed stage list>
+- QA: CHECKLIST_PASSED
+- Retries: <normal retries>/<limit>; consolidation=<none|passed>
+- Artifacts: `<absolute run artifact directory>`
+- Design: <NONE | FIGMA | STUDIO> (<SOURCE | COMPARE | SYNC | no links supplied>)
+- Design drift: <NOT_APPLICABLE | NOT_CHECKED | CURRENT | REVIEW_NEEDED>; <stale or unversioned specs, reason, or NONE>
+
+Follow-ups:
+
+1. <first step for the caller>
+2. <next step>
+
+Notes:
+
+- <HIGH DocNexus connection or informational note>
+- <next note>
 ```
 
 Blocked or failed final response:
 
-```text
+```markdown
 PRD_PIPELINE_<BLOCKED|FAILED>
-Phase: <phase>
-Error: <ERROR_CODE>
-Target: <absolute path or NONE>
-Remediation: <specific next action>
-Artifacts: <absolute run artifact directory>
-Unresolved: <semicolon-separated findings or NONE>
+
+- Phase: <phase>
+- Error: <ERROR_CODE>
+- Target: `<absolute path>` or NONE
+- Artifacts: `<absolute run artifact directory>`
+
+Unresolved:
+
+- <finding>
+- <next finding>
+
+Remediation: <specific next action, or the exact question the caller must ask the user>
 ```
 
 A terminal response must not claim document write success unless target exists and author handoff confirms success. Generated artifacts remain outside repository source and are reported by absolute path. A pre-QA blocked or failed run has contiguous artifacts through failed phase and `07-summary`; it has no later phases, QA, or Phase 6 artifacts. A blocking QA terminal (a QA attempt that did not reach `CHECKLIST_PASSED`) ends with `07-summary` and likewise carries no Phase 6 artifact. Successful terminal response requires all base phases, QA, and — only when the final QA verdict is `CHECKLIST_PASSED` — a valid Phase 6 artifact: `06-repair-skipped`, `06-consolidation-attempt-1`, or the prior `06-repair-attempt-N` pairs produced by the run's repair cycle. A clean passing verdict with no prior repair attempt requires `06-repair-skipped` (or `06-consolidation-attempt-1` when consolidation ran).

@@ -109,17 +109,7 @@ Use phase directories:
 
 Set one stable `run_id`, absolute `artifact_dir`, explicit `retry_limit`, and current retry/consolidation values on every manifest. Before PLAN resolves complexity, set `retry_limit: 0`; LOAD and pre-plan manifests must not claim repair budget. Planner complexity then determines normal retry limit: `Simple` is `1`; `Complex` is `2`. Preserve `UNKNOWN` only while unresolved with `retry_limit: 0` and do not enter repair until resolved safely.
 
-On every terminal failure, create `07-summary/manifest.json` and `07-summary/content.md`, then report:
-
-```text
-PRD_PIPELINE_BLOCKED|FAILED
-Phase: <phase>
-Error: <ERROR_CODE>
-Target: <absolute path or NONE>
-Remediation: <specific next action>
-Artifacts: <absolute run artifact directory>
-Unresolved: <semicolon-separated findings or NONE>
-```
+On every terminal failure, create `07-summary/manifest.json` and `07-summary/content.md`, then report in the blocked or failed form under Final Output.
 
 ### Session Version Decision
 
@@ -365,21 +355,56 @@ python3 ~/.claude/skills/prd-pipeline/scripts/validate-prd-pipeline.py run --run
 
 ## Final Output
 
-Emit success only in this exact form:
+This skill runs in a fork, so its final message reaches the user unchanged: no one reformats it. Write it as plain markdown that reads well both rendered and raw:
 
-```text
+- Do not put a code fence around the message. The fences below only mark the templates.
+- Keep the first line, the fields, and their order. Use actual values, not the placeholders.
+- Put each path in backticks.
+- Give each follow-up, note, and unresolved finding its own list item of one or two sentences.
+- When a list is empty, write its label and `NONE` on one line, for example `Notes: NONE`.
+
+Success, only after the REPORT gate passes:
+
+```markdown
 PRD_PIPELINE_COMPLETE
-Target: /absolute/path
-Document type: Use Case | Notification | Email Template
-Mode: CREATE | UPDATE
-Stages: LOAD, PLAN, CONTEXT, DESIGN|DESIGN_SKIPPED, AUTHOR, QA, REPORT
-QA: CHECKLIST_PASSED
-Retries: <count>/<limit>; consolidation=<none|passed>
-Artifacts: /absolute/run-directory
-Design: NONE | FIGMA | STUDIO (<SOURCE|COMPARE|SYNC|no links supplied>)
-Design drift: <NOT_APPLICABLE|NOT_CHECKED|CURRENT|REVIEW_NEEDED>; <specs-or-reason-or-NONE>
-Follow-ups: <ordered-steps-or-NONE>
-Notes: <notes-or-NONE>
+
+- Target: `/absolute/path`
+- Document type: Use Case | Notification | Email Template
+- Mode: CREATE | UPDATE
+- Stages: LOAD, PLAN, CONTEXT, DESIGN|DESIGN_SKIPPED, AUTHOR, QA, REPORT
+- QA: CHECKLIST_PASSED
+- Retries: <count>/<limit>; consolidation=<none|passed>
+- Artifacts: `/absolute/run-directory`
+- Design: NONE | FIGMA | STUDIO (<SOURCE|COMPARE|SYNC|no links supplied>)
+- Design drift: <NOT_APPLICABLE|NOT_CHECKED|CURRENT|REVIEW_NEEDED>; <specs-or-reason-or-NONE>
+
+Follow-ups:
+
+1. <first step for the caller>
+2. <next step>
+
+Notes:
+
+- <HIGH DocNexus connection or informational note>
+- <next note>
 ```
 
-Use actual values, not bracketed placeholders. For every non-success terminal state, use terminal failure format from Shared Run Protocol. Do not add success wording to blocked or failed response.
+Blocked or failed, for every non-success terminal state. The first line is `PRD_PIPELINE_BLOCKED` or `PRD_PIPELINE_FAILED`:
+
+```markdown
+PRD_PIPELINE_BLOCKED
+
+- Phase: <phase>
+- Error: <ERROR_CODE>
+- Target: `/absolute/path` or NONE
+- Artifacts: `/absolute/run-directory`
+
+Unresolved:
+
+- <finding>
+- <next finding>
+
+Remediation: <specific next action. When the caller must ask the user a question, give the exact question.>
+```
+
+Do not add success wording to a blocked or failed response.
