@@ -189,7 +189,7 @@ Pipeline reports absolute run artifact location in terminal response under `Arti
 
 Every phase directory has both `manifest.json` and `content.md`, including skipped phases. `manifest.json` stores normalized machine-readable state. `content.md` begins with normalized handoff envelope then preserves worker output or local evidence. Every terminal run has `07-summary`. Runs reaching QA include `05-qa-attempt-N`; only a run whose final QA verdict is `CHECKLIST_PASSED` needs a Phase 6 artifact — `06-repair-skipped`, `06-consolidation-attempt-1`, or the `06-repair-attempt-N` pairs already recorded for the run. Early terminal runs from LOAD, PLAN, CONTEXT, DESIGN, or AUTHOR stop with `07-summary` and do not create Phase 6 artifact. A blocking QA terminal stopped before a passing verdict also carries no Phase 6 artifact.
 
-Successful terminal response has `PRD_PIPELINE_COMPLETE`, absolute target path, document type, mode, completed stages, `CHECKLIST_PASSED`, retry accounting, artifact directory, design source, design drift, follow-ups, and notes. Blocked or failed terminal response has `PRD_PIPELINE_BLOCKED` or `PRD_PIPELINE_FAILED`, phase, error, target, remediation, artifacts, and unresolved items.
+Successful terminal response has `PRD_PIPELINE_COMPLETE`, absolute target path, document type, mode, completed stages, `CHECKLIST_PASSED`, retry accounting, artifact directory, design source, design drift, follow-ups, and notes. Blocked or failed terminal response has `PRD_PIPELINE_BLOCKED` or `PRD_PIPELINE_FAILED`, phase, error, target, remediation, artifacts, and unresolved items. The pipeline runs in a fork, so this message reaches you unchanged. It is plain markdown, not a code block: fields as a bulleted list, follow-ups as a numbered list, and notes and unresolved items one per bullet.
 
 ## Status, retry, ClickUp, and design behavior
 
@@ -298,7 +298,7 @@ A run reads one design source: Figma, the design studio, or none. It never reads
 
 Screen specs are written from the PRD, so a PRD update leaves them behind. After a successful update the pipeline runs `design-studio drift` and reports the specs to review (`design_drift`). It never edits `design/`.
 
-When the workspace has a DocNexus index, the context analyzer reports HIGH connections and the checker compares the new text with the other PRDs. The index itself is refreshed by the caller after the run, from the `Follow-ups` line.
+When the workspace has a DocNexus index, the context analyzer reports HIGH connections and the checker compares the new text with the other PRDs. The index itself is refreshed by the caller after the run, from the follow-ups in the terminal response.
 
 Pipeline calls a design reader only for explicit design links in Plan Document. No planned links creates `03-design` artifact pair with `SKIPPED` status and non-empty reason; skipped does not mean artifacts are absent. Required design source failure ends run with `DESIGN_READ_FAILURE`. An empty response means no output at all; sparse but valid analysis is evidence and does not become failure solely for being sparse.
 
