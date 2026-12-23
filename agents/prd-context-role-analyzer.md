@@ -33,9 +33,16 @@ Read the workspace roles file (`roles-permissions.md`, resolved per shared stand
 **DocNexus first.** Call `prd_index_status` with `project` set to the absolute workspace root.
 - If the tools are missing, the project is unknown, or the index is not built, record `NOT_USED` with the reason and search with `Grep` and `Glob` only. This never blocks the run.
 - Otherwise call `prd_query` for the feature, and `prd_impact` for each entity or field the plan adds or changes. Use `prd_context` when a result needs detail. Record the connections with severity `HIGH`.
-- If the index is stale, use it and record `STALE`: confirm each result by reading the document.
+- If the index is stale, use it, record `STALE`, and look at `staleDocs`:
+  - `changed` or `removed` is above 0, or `staleDocs` is missing: read every PRD you report in full.
+  - Only `added` is above 0: the indexed results are still valid. Find the new PRDs with `Glob` and `Grep`, because the graph does not hold them, and read each one that relates to the plan.
 
-The graph finds documents, it does not replace them. Read every PRD you report. The index can also hold design screen specs (`design/screens/`): never list those as related PRDs.
+The graph finds documents, it does not replace them. How much to read:
+- **Read in full**: the target PRD when it exists, every PRD with a `HIGH` connection, and every PRD that can conflict with the plan (a different type, limit, or rule for the same field or entity). Never report a conflict from the graph alone.
+- **Read the start only**: every other related PRD, for its H1 title and `clickup-page` value. Take the summary from the graph result.
+- **`NOT_USED`, or `STALE` with changed or removed PRDs**: read every PRD you report in full.
+
+The index can also hold design screen specs (`design/screens/`): never list those as related PRDs.
 
 Use `Grep` and `Glob` for what the graph does not cover, within the Search Scope. For each related PRD: note path, H1 title, and `clickup-page` value (or `none`); identify reusable patterns (field names, labels, terminology, `{variable_name}` placeholders); flag conflicts.
 
