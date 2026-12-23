@@ -118,7 +118,7 @@ What feature/workflow is documented? What is out of scope? Dependencies on other
 List roles using exact names from the workspace roles file (resolved per shared standards `Roles & Permissions File`). Flag any role not found there as a risk. If the roles file is missing or ambiguous, list roles as written in the request and mark each as a risk; `prd-context-role-analyzer` blocks on the roles file.
 
 ### 4. Identify Source Material
-List existing PRDs for consistency checks and all design links with expected content descriptions.
+List the roles file, the target PRD for an update, every PRD the request names, and all design links with expected content descriptions. Do not search for other related PRDs: `prd-context-role-analyzer` finds them.
 
 For each referenced PRD or supporting document, capture the `clickup-page` value for downstream authoring. If missing, mark filename fallback explicitly.
 

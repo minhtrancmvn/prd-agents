@@ -2,6 +2,8 @@
 
 PRD Agents provides six specialists, one canonical pipeline skill, and shared authoring standards for creating and updating use-case product requirements documents (PRDs), notification requirements, and email-template requirements. `prd-pipeline` is sole executable entry point for full end-to-end runs.
 
+The pipeline uses [DocNexus](https://www.npmjs.com/package/@kaishj91/docnexus-mcp), a knowledge graph of the workspace's PRDs, to find related requirements and check new text against them. Without an index it falls back to text search.
+
 Repository tracks source definitions, the installer, and validation tooling only. Generated requirements, run artifacts, Claude Code settings, credentials, histories, caches, hooks, and databases are runtime state and remain outside version control.
 
 ## Supported documents
@@ -43,7 +45,7 @@ LOAD -> PLAN -> CONTEXT -> DESIGN -> AUTHOR -> QA -> REPAIR/RECHECK -> REPORT
 | `tests/test_install.py` | Installer tests | Test the installer, and that it covers every agent and skill file |
 | `.claude/CLAUDE.md` | Project instructions | Rules for Claude Code when it changes this repository |
 | `agents/prd-planner.md` | `prd-planner` | Produces seven-field Plan Document |
-| `agents/prd-context-role-analyzer.md` | `prd-context-role-analyzer` | Resolves exact role names and related PRD context |
+| `agents/prd-context-role-analyzer.md` | `prd-context-role-analyzer` | Resolves exact role names, and finds related PRD context with DocNexus |
 | `agents/prd-figma-reader.md` | `prd-figma-reader` | Reads functional Figma details through read-only tools |
 | `agents/prd-studio-reader.md` | `prd-studio-reader` | Reads functional design studio details (frames, flows, concepts) through read-only tools |
 | `agents/prd-author.md` | `prd-author` | Writes or updates use-case PRDs, notification requirements, and email-template requirements |
@@ -61,7 +63,7 @@ Subagent files use Markdown with YAML frontmatter. Each definition declares expl
   - figma-console-mcp v2 loads tools in toolsets and lists only core tools by default. The reader's primary tools (`figma_get_file_data`, `figma_get_component`, `figma_get_component_for_development`, `figma_get_styles`, `figma_get_design_system_kit`) are in the `inspect` toolset. Set `FIGMA_TOOLSETS` to `inspect` (or a list that includes it, or `all`) in the server's `env`, then restart the client. The reader tries `figma_enable_toolsets` once when the tools are missing. If they are still missing, it fails with `DESIGN_READ_FAILURE` and reason `inspect toolset unavailable`.
   - After upgrading to v2, re-import the Figma Desktop Bridge plugin. v2 changed the plugin's `code.js`. `figma_capture_screenshot` needs the plugin, and `figma_get_variables` uses it when connected.
 - Optional: [design studio](https://www.npmjs.com/package/@kaishj91/ai-first-design-studio) when the workspace designs in code. The workspace needs `design/` and the `design-studio` MCP server (`design-studio setup-mcp`). `design-studio drift` needs a version that has the command; with an older one the pipeline reports `NOT_CHECKED` and continues.
-- Optional: `docnexus` MCP server with an index of the workspace. Without it the pipeline finds related PRDs by text search.
+- Recommended: [DocNexus](https://www.npmjs.com/package/@kaishj91/docnexus-mcp) (`@kaishj91/docnexus-mcp`) as the `docnexus` MCP server, with a built index of the workspace. The server name must match the `mcp__docnexus__` tool allowlist prefix in the agents. Without it the pipeline finds related PRDs by text search.
 
 No package manager, application runtime, or build system is required.
 
@@ -297,8 +299,6 @@ A run reads one design source: Figma, the design studio, or none. It never reads
 | Sync from the design studio, on request | `SYNC` | Differences are applied, except where the screen spec is older than the PRD. Those become Open Questions. |
 
 Screen specs are written from the PRD, so a PRD update leaves them behind. After a successful update the pipeline runs `design-studio drift` and reports the specs to review (`design_drift`). It never edits `design/`.
-
-When the workspace has a DocNexus index, the context analyzer reports HIGH connections and the checker compares the new text with the other PRDs. The index itself is refreshed by the caller after the run, from the follow-ups in the terminal response.
 
 Pipeline calls a design reader only for explicit design links in Plan Document. No planned links creates `03-design` artifact pair with `SKIPPED` status and non-empty reason; skipped does not mean artifacts are absent. Required design source failure ends run with `DESIGN_READ_FAILURE`. An empty response means no output at all; sparse but valid analysis is evidence and does not become failure solely for being sparse.
 
